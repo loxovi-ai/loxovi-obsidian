@@ -1,0 +1,36 @@
+{
+  "name": "loxovi-obsidian",
+  "version": "0.6.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "package": "npm run build && node package.mjs",
+    "lint": "eslint src manifest.json LICENSE",
+    "version": "node version-bump.mjs && git add manifest.json versions.json"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.5",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
+    "obsidian": "1.13.1",
+    "tsx": "^4.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.76.0"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/loxovi-ai/loxovi-obsidian#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/loxovi-ai/loxovi-obsidian.git"
+  },
+  "bugs": {
+    "url": "https://github.com/loxovi-ai/loxovi-obsidian/issues"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "loxovi",
+  "name": "loxovi",
+  "version": "0.6.1",
+  "minAppVersion": "1.11.4",
+  "description": "Save each loxovi recording as two linked notes — a summary and a speaker-timed transcript.",
+  "author": "loxovi",
+  "authorUrl": "https://loxovi.ai",
+  "isDesktopOnly": true
+}

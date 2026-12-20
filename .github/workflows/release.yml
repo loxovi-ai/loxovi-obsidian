@@ -1,0 +1,64 @@
+name: Release Obsidian plugin
+
+# Repository: https://github.com/loxovi-ai/loxovi-obsidian
+# Pushing a tag equal to manifest.json "version" (e.g. 0.6.0, no "v") builds the
+# plugin and drafts a GitHub release with main.js, manifest.json and styles.css.
+# The draft is published by hand after checking it.
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check the tag matches manifest.json, package.json and versions.json
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          node -e '
+            const fs = require("fs");
+            const tag = process.argv[1];
+            const m = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const v = JSON.parse(fs.readFileSync("versions.json", "utf8"));
+            const problems = [];
+            if (m.version !== tag) problems.push(`manifest.json version ${m.version} != tag ${tag}`);
+            if (p.version !== tag) problems.push(`package.json version ${p.version} != tag ${tag}`);
+            if (v[tag] !== m.minAppVersion) problems.push(`versions.json[${tag}] = ${v[tag]}, expected ${m.minAppVersion}`);
+            if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
+          ' "$tag"
+
+      - name: Install, test, lint and build
+        run: |
+          npm ci
+          npm test
+          npm run lint
+          npm run build
+          cp dist/main.js main.js
+
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            main.js
+            styles.css
+
+      - name: Draft the release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          gh release create "$tag" --title="$tag" --draft main.js manifest.json styles.css

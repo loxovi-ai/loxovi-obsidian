@@ -1,0 +1,237 @@
+/* loxovi — colours come from the Obsidian theme; the only brand colour is the icon orange. */
+body { --loxovi-brand: #F26349; }
+
+/* ---------- Brand icon (ribbon, panel header, sidebar tab, status bar) ---------- */
+.loxovi-brand-mark, .loxovi-brand-mark svg,
+.workspace-tab-header[data-type="loxovi-recordings"] .workspace-tab-header-inner-icon svg,
+.loxovi-statusbar-icon svg { color: var(--loxovi-brand); }
+.loxovi-statusbar { display: inline-flex; align-items: center; gap: 4px; }
+.loxovi-statusbar-icon { display: inline-flex; }
+.loxovi-statusbar-icon svg { width: 12px; height: 12px; }
+
+/* ---------- Notes: hide the file-name title and technical properties ---------- */
+.loxovi-note .inline-title { display: none; }
+.loxovi-note .metadata-property[data-property-key^="loxovi_"],
+.loxovi-note .metadata-property[data-property-key="aliases"],
+.loxovi-note .metadata-property[data-property-key="cssclasses"],
+.loxovi-note .metadata-property[data-property-key="publish"] { display: none; }
+.loxovi-transcript h3 { color: var(--text-muted); }
+.markdown-rendered.loxovi-note h1:first-of-type + p,
+.markdown-preview-view.loxovi-note .el-h1 + .el-p { color: var(--text-muted); }
+
+/* ---------- Panel ---------- */
+.loxovi-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 24px; font-family: var(--font-interface); }
+.loxovi-panel-header { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.loxovi-brand { display: flex; align-items: center; gap: 6px; }
+.loxovi-brand-icon { display: flex; }
+.loxovi-brand-icon svg { width: 16px; height: 16px; }
+.loxovi-brand-name { font-size: 15px; font-weight: 600; color: var(--text-normal); }
+.loxovi-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); line-height: 1.4; }
+.loxovi-status.is-faint { color: var(--text-faint); }
+.loxovi-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-faint); }
+.loxovi-dot.is-ok { background: var(--color-green); }
+.loxovi-dot.is-busy { background: var(--interactive-accent); }
+.loxovi-dot.is-error { background: var(--text-error); }
+.loxovi-dot.is-warn { background: var(--color-orange); }
+.loxovi-panel .is-hidden, .loxovi-connect .is-hidden { display: none !important; }
+
+.loxovi-card { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px; background: var(--background-primary); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.loxovi-card-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; color: var(--text-normal); }
+.loxovi-card-body { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; margin-bottom: 8px; }
+.loxovi-card.is-error { border-color: rgba(var(--color-red-rgb), 0.45); background: var(--background-modifier-error); }
+.loxovi-card.is-error .loxovi-card-title { color: var(--text-error); }
+.loxovi-card-icon { display: flex; }
+.loxovi-card-icon svg { width: 15px; height: 15px; }
+
+.loxovi-search { width: 100%; }
+.loxovi-search input { width: 100%; }
+.loxovi-search:not(.has-query) .search-input-clear-button { display: none; }
+
+.loxovi-list { display: flex; flex-direction: column; }
+.loxovi-group { font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 12px 6px 4px; }
+.loxovi-row { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 7px 6px; border-radius: 6px; cursor: pointer; min-height: 64px; justify-content: center; }
+.loxovi-row:hover { background: var(--nav-item-background-hover); }
+.loxovi-row.is-active { background: var(--nav-item-background-active); }
+.loxovi-row:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.loxovi-row-title { font-size: 13.5px; font-weight: 550; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loxovi-row-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.loxovi-row-time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loxovi-panel button.loxovi-row-transcript { height: 20px; padding: 0 7px; font-size: 11.5px; flex: none; box-shadow: none; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-muted); border-radius: 4px; }
+.loxovi-panel button.loxovi-row-transcript:hover { color: var(--text-normal); }
+.loxovi-panel button.loxovi-row-transcript { display: inline-flex; align-items: center; gap: 3px; }
+.loxovi-row-button-icon { display: inline-flex; }
+.loxovi-row-button-icon svg { width: 12px; height: 12px; }
+.loxovi-panel.is-phone .loxovi-row-button-icon svg { width: 14px; height: 14px; }
+.loxovi-row.is-transcript button.loxovi-row-transcript { color: var(--text-accent); background: var(--tag-background); border-color: transparent; }
+.loxovi-row-excerpt { font-size: 12px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loxovi-hit { background: var(--text-highlight-bg); color: inherit; border-radius: 2px; }
+.loxovi-empty { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 40px 12px; gap: 6px; }
+.loxovi-empty-icon { color: var(--text-faint); }
+.loxovi-empty-icon svg { width: 22px; height: 22px; }
+.loxovi-empty-title { font-weight: 600; color: var(--text-normal); }
+.loxovi-empty-body { font-size: 12.5px; color: var(--text-muted); }
+
+.loxovi-panel.is-phone .loxovi-row { min-height: 76px; padding: 10px 6px; }
+.loxovi-panel.is-phone button.loxovi-row-transcript { height: 28px; padding: 0 12px; font-size: 13px; }
+
+/* ---------- Connect & confirm dialogs ---------- */
+.modal.loxovi-connect { width: min(440px, 100vw); }
+.modal.loxovi-confirm { width: min(400px, 100vw); }
+.loxovi-connect-title { margin: 0 0 12px; font-size: 18px; }
+.loxovi-privacy { display: flex; gap: 8px; align-items: flex-start; background: var(--background-secondary); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; color: var(--text-muted); line-height: 1.5; margin-bottom: 14px; }
+.loxovi-privacy-icon { display: flex; padding-top: 2px; }
+.loxovi-privacy-icon svg { width: 14px; height: 14px; }
+.loxovi-qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.loxovi-qr-box { position: relative; width: 150px; height: 150px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: #fff; padding: 6px; flex: none; }
+.loxovi-qr-image { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.loxovi-qr-image:not([src]) { visibility: hidden; }
+.loxovi-qr-image.is-dim { opacity: 0.08; }
+.loxovi-qr-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 8px; font-size: 12.5px; color: var(--text-normal); }
+.loxovi-qr-side { flex: 1; min-width: 180px; }
+.loxovi-qr-label { font-size: 12px; color: var(--text-muted); }
+.loxovi-qr-code { font-family: var(--font-monospace); font-size: 26px; font-weight: 600; letter-spacing: 0.18em; margin: 2px 0 8px; }
+.loxovi-qr-steps { margin: 0 0 10px; padding-left: 18px; font-size: 12.5px; color: var(--text-muted); line-height: 1.6; }
+.loxovi-qr-status { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-muted); }
+.loxovi-qr-status-icon { display: flex; }
+.loxovi-qr-status-icon svg { width: 13px; height: 13px; }
+.loxovi-qr-status-icon.is-spinning svg { animation: loxovi-spin 1.4s linear infinite; }
+@keyframes loxovi-spin { to { transform: rotate(360deg); } }
+.loxovi-form { display: flex; flex-direction: column; gap: 10px; }
+.loxovi-field { display: flex; flex-direction: column; gap: 4px; }
+.loxovi-field label { font-size: 12.5px; color: var(--text-muted); }
+.loxovi-field input { width: 100%; }
+.loxovi-field-error { color: var(--text-error); font-size: 12.5px; }
+.loxovi-hint { font-size: 12.5px; color: var(--text-muted); }
+.loxovi-connect-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border); }
+.loxovi-connect-footer.is-end { justify-content: flex-end; }
+.loxovi-connect-switch { font-size: 12.5px; color: var(--text-accent); text-decoration: none; }
+.loxovi-connect-actions { display: flex; gap: 8px; }
+.loxovi-confirm h2 { margin: 0 0 6px; font-size: 18px; }
+.loxovi-confirm-body { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
+
+/* Phone: dialogs become a bottom sheet. */
+.modal.loxovi-sheet { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: 100vw; max-width: 100vw; max-height: 90vh; border-radius: 16px 16px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+.loxovi-sheet-grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--background-modifier-border); margin: -6px auto 12px; }
+.loxovi-sheet .loxovi-connect-footer { flex-direction: column-reverse; align-items: stretch; border-top: 0; padding-top: 0; }
+.loxovi-sheet .loxovi-connect-actions { flex-direction: column; }
+.loxovi-sheet .loxovi-connect-actions button { width: 100%; height: 44px; font-size: 16px; }
+.loxovi-sheet .loxovi-connect-switch { align-self: center; padding: 6px 0; }
+.loxovi-sheet .loxovi-field input { font-size: 16px; height: 40px; }
+
+/* ---------- Settings ---------- */
+.loxovi-settings-head { margin-bottom: 12px; }
+.loxovi-settings-name { font-size: 20px; font-weight: 600; }
+.loxovi-settings-version { font-size: 13px; color: var(--text-muted); }
+.loxovi-settings button.mod-warning-text { color: var(--text-error); }
+.loxovi-folder-icon { display: inline-flex; color: var(--text-muted); margin-right: 6px; }
+.loxovi-folder-icon svg { width: 14px; height: 14px; }
+
+/* Notice buttons */
+.loxovi-notice-button { margin-left: 8px; }
+
+/* ---------- Sync range (0.10.0 §10–12) ---------- */
+.modal.loxovi-range { width: min(720px, 100vw); }
+.loxovi-range-head h2 { margin: 2px 0 4px; font-size: 18px; }
+.loxovi-range-ok { display: flex; align-items: center; gap: 4px; color: var(--text-success); font-size: 13px; font-weight: 600; }
+.loxovi-range-ok-icon { display: flex; } .loxovi-range-ok-icon svg { width: 15px; height: 15px; }
+.loxovi-range-sub { margin: 0 0 14px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.loxovi-range-grid { display: grid; grid-template-columns: 270px 1fr; gap: 20px; align-items: start; }
+.loxovi-range-options { display: flex; flex-direction: column; gap: 8px; }
+.loxovi-range-option { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; cursor: pointer; min-height: 38px; }
+.loxovi-range-option:hover { border-color: var(--background-modifier-border-hover); }
+.loxovi-range-option.is-selected { border-color: var(--interactive-accent); background: var(--tag-background); }
+.loxovi-range-option:focus-visible { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); outline: none; }
+.loxovi-range-radio { flex: none; width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--text-faint); background: transparent; }
+.loxovi-range-option.is-selected .loxovi-range-radio { border: 4.5px solid var(--interactive-accent); }
+.loxovi-range-option-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.loxovi-range-option-label { display: flex; align-items: center; gap: 6px; font-size: 13.5px; }
+.loxovi-range-badge { font-size: 11px; padding: 0 6px; border-radius: 9px; color: var(--text-accent); border: 1px solid var(--text-accent); line-height: 16px; }
+.loxovi-range-badge.is-current { color: var(--text-muted); border-color: var(--background-modifier-border); }
+.loxovi-range-count { flex: none; font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.loxovi-range-option.is-selected .loxovi-range-count { color: var(--text-normal); font-weight: 600; }
+.loxovi-range-date { position: relative; align-self: flex-start; }
+.loxovi-range-date-button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; font-size: 12px; color: var(--text-muted); box-shadow: none; border: 1px solid var(--background-modifier-border); background: var(--background-primary); }
+.loxovi-range-date-icon { display: flex; } .loxovi-range-date-icon svg { width: 13px; height: 13px; }
+.loxovi-range-date input.loxovi-range-date-input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.loxovi-range-months { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px 12px; min-height: 100%; display: flex; flex-direction: column; gap: 6px; }
+.loxovi-range-months-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.loxovi-range-months-title { font-weight: 600; }
+.loxovi-range-months-total { color: var(--text-muted); }
+.loxovi-range-month-list { max-height: 236px; overflow-y: auto; -webkit-mask-image: linear-gradient(to bottom, #000 85%, transparent); mask-image: linear-gradient(to bottom, #000 85%, transparent); padding-bottom: 12px; }
+.loxovi-range-month { display: grid; grid-template-columns: 76px 1fr 32px; align-items: center; gap: 8px; height: 22px; font-size: 12px; color: var(--text-faint); cursor: pointer; border-radius: 4px; padding: 0 4px; }
+.loxovi-range-month:hover { background: var(--background-modifier-hover); }
+.loxovi-range-month.is-in { color: var(--text-normal); }
+.loxovi-range-month.is-year .loxovi-range-month-label { font-weight: 600; }
+.loxovi-range-month-count { text-align: right; font-variant-numeric: tabular-nums; }
+.loxovi-range-month-track { display: block; height: 10px; }
+.loxovi-range-month-bar { display: block; height: 10px; border-radius: 3px; background: var(--background-modifier-border); overflow: hidden; }
+.loxovi-range-month-fill { display: block; height: 100%; background: var(--interactive-accent); }
+.loxovi-range-months-hint { font-size: 11.5px; color: var(--text-faint); line-height: 1.4; }
+.loxovi-range-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; font-size: 12.5px; }
+.loxovi-range-failed-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.loxovi-range-failed-icon { display: flex; color: var(--text-warning); } .loxovi-range-failed-icon svg { width: 15px; height: 15px; }
+.loxovi-range-failed-body { color: var(--text-muted); }
+.loxovi-range-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--background-modifier-border); }
+.loxovi-range-summary { font-size: 13px; line-height: 1.5; }
+.loxovi-range-summary.is-muted { color: var(--text-muted); }
+.loxovi-range-summary-small { font-size: 12px; color: var(--text-muted); }
+.loxovi-range-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+button.loxovi-range-later { box-shadow: none; background: transparent; border: 0; color: var(--text-muted); }
+.loxovi-skeleton { display: inline-block; width: 42px; height: 8px; border-radius: 4px; background: var(--background-modifier-border); }
+.loxovi-skeleton.is-bar { width: 100%; } .loxovi-skeleton.is-short { width: 18px; }
+.loxovi-range-month.is-skeleton { cursor: default; }
+.loxovi-range.is-empty .modal-content, .loxovi-range-empty { text-align: center; }
+.loxovi-range-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px 16px 8px; }
+.loxovi-range-empty-icon { color: var(--text-faint); }
+.loxovi-range-empty-title { font-weight: 600; }
+.loxovi-range-empty-body { color: var(--text-muted); font-size: 13px; max-width: 420px; }
+.loxovi-range-footer.is-end { justify-content: flex-end; }
+/* phone: full-height sheet, one column, footer pinned */
+.modal.loxovi-sheet.is-full { top: env(safe-area-inset-top, 24px); max-height: none; height: auto; display: flex; flex-direction: column; }
+.loxovi-sheet.is-full .modal-content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.loxovi-sheet.is-full .loxovi-range-grid { grid-template-columns: 1fr; overflow-y: auto; flex: 1; min-height: 0; }
+.loxovi-sheet.is-full .loxovi-range-option { min-height: 44px; }
+.loxovi-sheet.is-full .loxovi-range-month-list { max-height: 176px; scrollbar-width: none; }
+.loxovi-sheet.is-full .loxovi-range-month-list::-webkit-scrollbar { display: none; }
+.loxovi-sheet.is-full .loxovi-range-months { border: 0; padding: 0; }
+.loxovi-sheet.is-full .loxovi-range-month { height: 24px; }
+.loxovi-sheet.is-full .loxovi-range-footer { flex-direction: column; align-items: stretch; }
+.loxovi-sheet.is-full .loxovi-range-actions { flex-direction: column; align-items: stretch; }
+.loxovi-sheet.is-full .loxovi-range-actions .mod-cta { height: 44px; font-size: 16px; }
+
+/* ---------- Progress card (§11) ---------- */
+.loxovi-card.loxovi-progress { align-items: stretch; gap: 8px; }
+.loxovi-progress-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13.5px; font-weight: 600; }
+.loxovi-progress-count { font-size: 12.5px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.loxovi-progress-count b { color: var(--text-normal); }
+.loxovi-progress-bar { height: 6px; border-radius: 3px; background: var(--background-modifier-border); overflow: hidden; }
+.loxovi-progress-fill { height: 100%; background: var(--interactive-accent); transition: width .3s; }
+.loxovi-progress.is-paused .loxovi-progress-fill { background: var(--text-faint); }
+.loxovi-progress.is-warning { border-color: rgba(var(--color-orange-rgb), 0.45); background: rgba(var(--color-orange-rgb), 0.08); }
+.loxovi-progress.is-warning .loxovi-progress-title { color: var(--text-warning); }
+.loxovi-progress.is-warning .loxovi-progress-fill { background: var(--text-warning); }
+.loxovi-progress-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.loxovi-progress-info { font-size: 12px; color: var(--text-muted); }
+.loxovi-progress-actions { display: flex; gap: 6px; flex: none; }
+.loxovi-progress-actions button { height: 26px; padding: 0 10px; font-size: 12.5px; }
+button.loxovi-plain { box-shadow: none; background: transparent; border: 0; }
+.loxovi-card-title { width: 100%; }
+.loxovi-card-close { margin-left: auto; padding: 2px; }
+.loxovi-older { font-size: 12px; color: var(--text-faint); padding: 12px 4px 16px; border-top: 1px dashed var(--background-modifier-border); margin-top: 8px; }
+.loxovi-older a { white-space: nowrap; color: var(--text-accent); }
+.loxovi-panel.is-phone .loxovi-progress-actions button { height: 32px; }
+
+/* 0.6.0 language settings (design §13–14) and time zone picker (§15) */
+.loxovi-settings-hint { display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; color: var(--text-accent); }
+.loxovi-settings-hint-icon { display: inline-flex; flex: none; padding-top: 2px; }
+.loxovi-settings-hint-icon svg { width: 13px; height: 13px; }
+.loxovi-settings .setting-item-control select.dropdown { min-width: 150px; }
+.prompt.loxovi-timezone-picker, .modal.loxovi-timezone-picker { width: 540px; max-width: calc(100vw - 32px); }
+.loxovi-tz-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.loxovi-tz-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.loxovi-tz-city { font-weight: var(--font-semibold); color: var(--text-normal); }
+.loxovi-tz-id { font-size: var(--font-ui-smaller); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; }
+.loxovi-tz-offset { flex: none; font-size: var(--font-ui-smaller); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.loxovi-tz-row.is-current .loxovi-tz-city::after { content: " ✓"; color: var(--text-accent); }
+.loxovi-timezone-picker .prompt-instructions { justify-content: flex-start; }
+.loxovi-timezone-picker .prompt-instruction-command:empty { display: none; }
