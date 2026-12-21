@@ -35,6 +35,19 @@ and catches up on the next launch.
     language are in the plugin's `data.json`.
   - When you connect, the server records the connection with a name such as
     "Obsidian · Mac" so you can see and revoke it in the loxovi app.
+- **What it reads in your vault.** To find its own notes, the plugin goes
+  through the vault's Markdown file list and reads each file's frontmatter
+  from Obsidian's metadata cache, keeping only notes that carry a
+  `loxovi_id`. It does not open or read the content of any other note. It has
+  to look at the whole vault, not only the loxovi folder: notes you moved
+  elsewhere, notes left in an old folder after you change the folder setting,
+  renamed notes, re-export, and keeping your ticked action items all depend
+  on finding every loxovi note wherever it is. The folder picker in settings
+  also lists the vault's folders while you type.
+- **Clipboard.** The plugin only writes to the clipboard when you choose
+  **Copy wikilink** on a recording in the panel (right-click menu); it copies
+  a wiki link to that recording's note with its title as the display text,
+  like `[[note|Recording title]]`. It never reads the clipboard.
 - **No telemetry.** The plugin sends no analytics, crash reports or usage data.
   The only requests it makes are the API calls listed above.
 - **Privacy policy.** Recordings, transcripts and summaries are stored and
@@ -227,6 +240,12 @@ both languages. `npm run lint` runs Obsidian's official lint rules (`eslint-plug
 `npm run package` type-checks, checks that `manifest.json`,
 `package.json` and `versions.json` agree, and builds the zip. Build output in
 `dist/` is ignored by Git.
+
+On 2026-12-21, 0.6.2 was tested in Obsidian 1.15.1 (declarative settings,
+including settings search), 1.12.7 and 1.11.4 (the `display()` fallback) on
+macOS with a temporary profile and vault and a fake connection. `npm test`
+loads `tests/setup.ts`, which maps `window` to Node's global so the plugin's
+`window.setTimeout` calls run in Node.
 
 On 2026-12-20, 0.6.0 was tested in Obsidian 1.12.7 on macOS with a temporary
 profile, a temporary vault and a local fake API, in Chinese and in English,

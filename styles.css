@@ -33,7 +33,8 @@ body { --loxovi-brand: #F26349; }
 .loxovi-dot.is-busy { background: var(--interactive-accent); }
 .loxovi-dot.is-error { background: var(--text-error); }
 .loxovi-dot.is-warn { background: var(--color-orange); }
-.loxovi-panel .is-hidden, .loxovi-connect .is-hidden { display: none !important; }
+/* Specificity (0,2,0) beats every display rule on the hidden elements (.loxovi-status, .loxovi-search, .loxovi-row-excerpt, .loxovi-qr-overlay, .loxovi-field-error). */
+.loxovi-panel .is-hidden, .loxovi-connect .is-hidden { display: none; }
 
 .loxovi-card { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 12px; background: var(--background-primary); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .loxovi-card-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13.5px; color: var(--text-normal); }
@@ -122,6 +123,10 @@ body { --loxovi-brand: #F26349; }
 .loxovi-settings-head { margin-bottom: 12px; }
 .loxovi-settings-name { font-size: 20px; font-weight: 600; }
 .loxovi-settings-version { font-size: 13px; color: var(--text-muted); }
+/* Obsidian 1.13+ (declarative settings): the same name + version header, drawn as a plain group row. */
+.loxovi-settings .loxovi-settings-head-group .setting-items, .loxovi-settings .loxovi-settings-head-group .setting-item.loxovi-settings-head { padding: 0; border: none; background: none; box-shadow: none; }
+.loxovi-settings .loxovi-settings-head .setting-item-name { font-size: 20px; font-weight: 600; }
+.loxovi-settings .loxovi-settings-head .setting-item-description { font-size: 13px; color: var(--text-muted); padding-top: 0; }
 .loxovi-settings button.mod-warning-text { color: var(--text-error); }
 .loxovi-folder-icon { display: inline-flex; color: var(--text-muted); margin-right: 6px; }
 .loxovi-folder-icon svg { width: 14px; height: 14px; }

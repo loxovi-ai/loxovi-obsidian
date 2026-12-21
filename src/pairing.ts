@@ -19,7 +19,7 @@ export function pairingQR(origin: string, code: string): string {
 // handles a late start response, so hidden dialogs cannot connect accounts.
 export class PairingSession {
   private current?: PairStart;
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: number;
   private stopped = false;
   private finished = false;
   constructor(private api: PairAPI,
@@ -37,7 +37,7 @@ export class PairingSession {
     } catch (error) { if (!this.stopped) this.failed(error); }
   }
   private schedule(): void {
-    if (!this.stopped && !this.finished) this.timer = setTimeout(() => void this.poll(), Math.max(3, this.current?.interval || 3) * 1000);
+    if (!this.stopped && !this.finished) this.timer = window.setTimeout(() => void this.poll(), Math.max(3, this.current?.interval || 3) * 1000);
   }
   async poll(): Promise<void> {
     if (this.stopped || this.finished || !this.current) return;
@@ -59,7 +59,7 @@ export class PairingSession {
     this.schedule();
   }
   stop(): void {
-    this.stopped = true; clearTimeout(this.timer);
+    this.stopped = true; window.clearTimeout(this.timer);
     if (this.current && !this.finished) void this.api.cancel(this.current.device_secret).catch(() => {});
     this.current = undefined;
   }

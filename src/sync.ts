@@ -97,7 +97,7 @@ export type Hooks = {
   written?: Written;
 };
 
-const yieldToUI = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+const yieldToUI = () => new Promise<void>(resolve => window.setTimeout(resolve, 0));
 
 export class SyncEngine {
   private running = false;

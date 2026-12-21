@@ -9,18 +9,18 @@ const DEFAULT_TIMEOUT = 30_000;
 const CONTENT_TIMEOUT = 60_000;
 
 export async function request<T>(origin: string, path: string, token = '', method = 'GET', body?: unknown, timeout = DEFAULT_TIMEOUT): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | undefined;
   let response;
   try {
     const pending = requestUrl({ url: apiOrigin(origin) + path, method,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), throw: false });
     response = await Promise.race([pending, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new NetworkError('timeout')), timeout);
+      timer = window.setTimeout(() => reject(new NetworkError('timeout')), timeout);
     })]);
   } catch (error) {
     throw error instanceof NetworkError ? error : new NetworkError(error instanceof Error ? error.message : 'network');
-  } finally { if (timer !== undefined) clearTimeout(timer); }
+  } finally { if (timer !== undefined) window.clearTimeout(timer); }
   if (response.status < 200 || response.status >= 300) {
     let detail = '';
     try { const json = response.json as { error?: unknown; message?: unknown }; detail = asText(json?.error ?? json?.message); } catch { /* not JSON */ }
