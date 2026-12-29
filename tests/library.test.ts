@@ -13,7 +13,7 @@ test('index pairs summary and transcript notes by loxovi_id, ignoring conflicts'
     { path: 'moved/r1.transcript.md', basename: 'r1.transcript', mtime: 11, frontmatter: fm({ loxovi_id: 'r1', loxovi_kind: 'transcript', aliases: ['周会 · 原文'] }) },
     { path: 'loxovi/a/2026-12/_conflicts/r1-abc.md', basename: 'r1-abc', mtime: 99, frontmatter: fm({ loxovi_id: 'r1', loxovi_kind: 'summary', aliases: ['冲突'] }) },
     { path: 'loxovi/a/2026-12/r2.md', basename: 'r2', mtime: 20, frontmatter: fm({ loxovi_id: 'r2', loxovi_kind: 'summary', aliases: ['无原文'], date: '2026-12-19T09:00:00+08:00' }) },
-    { path: 'notes/other.md', basename: 'other', mtime: 5, frontmatter: { clawchip_id: 'old', clawchip_mode: 'both' } },
+    { path: 'notes/other.md', basename: 'other', mtime: 5, frontmatter: { other_id: 'old', other_mode: 'both' } },
   ]);
   assert.equal(index.size, 2);
   const r1 = index.get('r1')!;

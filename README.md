@@ -77,16 +77,6 @@ The plugin has two separate language settings.
     **Re-export all recordings**. Ticked tasks stay ticked.
   - Read-only devices show the note language but cannot change it.
 
-## Upgrading
-
-- **From 0.5:** there is nothing to do. The note language is taken from your
-  existing notes. No dialog appears, nothing is downloaded again and no note is
-  rewritten.
-- **From 0.4 or earlier `clawchip`:** 0.4.0 replaced the old `clawchip` plugin
-  and does not upgrade it. The plugin ID, storage key (`loxovi-v1`), note fields
-  (`loxovi_*`) and markers (`<!-- loxovi:… -->`) all changed. Remove the old
-  `.obsidian/plugins/clawchip/` folder by hand and connect again.
-
 ## Install and connect
 
 1. In Obsidian, open **Settings → Community plugins → Browse**, search for
