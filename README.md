@@ -220,7 +220,7 @@ notes.
 Source and issues: <https://github.com/loxovi-ai/loxovi-obsidian>.
 
 
-`npm test` runs 91 tests. They cover rendering, escaping, checksums,
+`npm test` covers rendering, escaping, checksums,
 conflicts, the two-device writer handover, the panel index and search, sign-in
 flows (including the connect dialog never leaving you without a way back to the QR code), the status bar, formatting, timezones and the timezone picker, sync-range counting and
 defaults, list-driven history sync with pause and resume, and languages:
