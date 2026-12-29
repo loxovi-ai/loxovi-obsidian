@@ -68,7 +68,8 @@ The plugin has two separate language settings.
     restart. Command names in the command palette change too.
 - **Note language** (in the Notes group) sets the fixed text written into notes,
   such as "Summary", "Transcript", "View transcript", durations and dates. The
-  summary text itself stays in the recording's language.
+  summary text itself uses the **Summary language** set in the loxovi app, or the
+  recording's language if it was never set.
   - It is shared by the whole vault (stored in `data.json`), so every device
     writes the same.
   - The first time a device syncs, the note language starts as that device's
