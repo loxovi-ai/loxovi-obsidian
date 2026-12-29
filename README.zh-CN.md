@@ -11,7 +11,7 @@
   手机和平板支持会在之后的版本加入。
 - **可选付费（Optional payments）。**插件本身免费，没有任何内购；但需要另行购买的
   **loxovi 录音卡**和 **loxovi 账号**才能使用。
-- **网络使用。**插件只连接一个服务器：loxovi API `https://api.claw-chip.com`，
+- **网络使用。**插件只连接一个服务器：loxovi API `https://api.loxovi.ai`，
   全程 HTTPS。用途是：
   - 登录（用 loxovi App 扫码配对，或邮箱和密码）；
   - 列出你的录音，下载每条录音的标题、总结、待办和原文；

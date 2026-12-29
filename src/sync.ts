@@ -1,5 +1,6 @@
 import { Lang, UserError, t } from './i18n';
 import { Files, WriteResult, digest, writeNote } from './notes';
+import { accountOrigin } from './origin';
 import { NoteContext, Recording, hasTranscript, renderSummary, renderTranscript } from './render';
 
 export type { Recording } from './render';
@@ -64,7 +65,7 @@ export async function notePaths(r: Pick<Recording, 'id' | 'created_at'>, s: Pick
   const created = new Date(r.created_at);
   if (!Number.isFinite(created.getTime())) throw new UserError('error.badDate', {}, 'Recording has an invalid creation date.');
   const month = created.toISOString().slice(0, 7); // UTC: stable across timezone changes.
-  const account = (await digest(`${s.origin}\n${s.userID}`)).slice(0, 16);
+  const account = (await digest(`${accountOrigin(s.origin)}\n${s.userID}`)).slice(0, 16);
   const id = /^[A-Za-z0-9_-]{1,100}$/.test(r.id) ? r.id : (await digest(r.id)).slice(0, 32);
   const dir = `${safeFolder(s.folder)}/${account}/${month}`;
   return { summary: `${dir}/${id}.md`, transcript: `${dir}/${id}.transcript.md`, summaryBase: id, transcriptBase: `${id}.transcript` };

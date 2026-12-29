@@ -2,6 +2,7 @@
 // user's own text. The plugin rewrites the generated section only while its
 // checksum matches; everything after the personal-notes marker is never touched.
 import { UserError } from './i18n';
+import { keptOrigin } from './origin';
 
 export const PERSONAL = '<!-- loxovi:personal-notes -->';
 const CHECKSUM = /\n<!-- loxovi:sha256:([a-f0-9]{64}) -->\n<!-- loxovi:personal-notes -->\n/;
@@ -82,6 +83,14 @@ export function frontmatterValue(text: string, key: string): string | undefined 
   try { return raw.startsWith('"') ? JSON.parse(raw) as string : raw; } catch { return raw; }
 }
 
+/** The incoming text with the loxovi_origin an existing note should keep. */
+function keepOrigin(generated: string, before: string): string {
+  const incoming = frontmatterValue(generated, 'loxovi_origin');
+  if (incoming === undefined) return generated;
+  const kept = keptOrigin(incoming, frontmatterValue(before, 'loxovi_origin'));
+  return kept === incoming ? generated : generated.replace(/^loxovi_origin: .*$/m, () => `loxovi_origin: ${JSON.stringify(kept)}`);
+}
+
 export function revisionOf(text: string): number {
   const value = Number(frontmatterValue(text, 'loxovi_revision'));
   return Number.isFinite(value) ? value : -1;
@@ -93,6 +102,7 @@ export type WriteOptions = { myNotes: string; force?: boolean };
 /**
  * Write one generated section to `path`.
  * - new file → create.
+ * - existing file → it keeps its loxovi_origin (see keptOrigin).
  * - existing revision ≥ incoming (and not a forced re-export) → skip; covers a
  *   note already written by another device.
  * - same text (ignoring task states) → unchanged.
@@ -102,6 +112,7 @@ export type WriteOptions = { myNotes: string; force?: boolean };
 export async function writeNote(files: Files, path: string, generated: string, options: WriteOptions): Promise<WriteResult> {
   const before = await files.read(path);
   if (before === null) { await files.create(path, await wrap(generated, options.myNotes)); return 'created'; }
+  generated = keepOrigin(generated, before);
   const existing = await split(before);
   if (!options.force && existing && revisionOf(existing.generated) >= revisionOf(generated) && revisionOf(generated) >= 0) return 'skipped';
   if (existing && normalizeChecks(existing.generated) === normalizeChecks(generated) && existing.intact) return 'unchanged';

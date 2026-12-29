@@ -14,6 +14,7 @@ import { RECORDINGS_VIEW, RecordingsView } from './panel';
 import { ConnectModal } from './connect';
 import { LoxoviSettings } from './settings';
 import { Switcher } from './switch';
+import { DEFAULT_ORIGIN, requestOrigin } from './origin';
 import { SYSTEM_TIMEZONE, resolveTimezone } from './timezone';
 
 export type LocalConfig = {
@@ -47,7 +48,6 @@ const QUEUE = 'loxovi-queue-v1';
 /** A history job yields to the incremental sync at least this often. */
 const SLICE_MS = 60_000;
 const STORAGE = 'loxovi-v1';
-export const DEFAULT_ORIGIN = 'https://api.claw-chip.com';
 const defaults = (): LocalConfig => ({ origin: DEFAULT_ORIGIN, folder: 'loxovi', timezone: SYSTEM_TIMEZONE, secretID: '',
   state: freshState(), device: '', myDevices: [], writer: false, writerSince: 0, seen: [], invalid: false, panelShown: false });
 
@@ -121,6 +121,9 @@ export default class LoxoviPlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.config = { ...defaults(), ...this.app.loadLocalStorage(STORAGE) as Partial<LocalConfig> | null };
+    // Saved by 0.6.2 or earlier: only the address changes; the connection and sync position stay.
+    const origin = requestOrigin(this.config.origin);
+    if (origin !== this.config.origin) { this.config = { ...this.config, origin }; this.save(); }
     setLang(this.interfaceLang());
     await this.loadVault();
     if (!this.config.device) { this.config.device = newDeviceId(platform()); this.config.myDevices = [this.config.device]; this.save(); }

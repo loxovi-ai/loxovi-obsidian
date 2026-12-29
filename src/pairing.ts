@@ -1,4 +1,5 @@
 import { UserError } from './i18n';
+import { pairingOrigin } from './origin';
 export type PairState = 'pending' | 'scanned' | 'approved' | 'denied' | 'cancelled' | 'expired';
 export type PairSnapshot = { status: PairState; client: string; mode: string; display_code: string; expires_at: string; token?: string };
 export type PairStart = PairSnapshot & { device_secret: string; scan_code: string; interval: number };
@@ -11,7 +12,7 @@ export interface PairAPI {
 export function pairingQR(origin: string, code: string): string {
   if (!/^[a-f0-9]{64}$/.test(code)) throw new UserError('error.unreadable', {}, 'Invalid pairing code.');
   const url = new URL('loxovi://integration-pair');
-  url.searchParams.set('v', '1'); url.searchParams.set('origin', origin); url.searchParams.set('code', code);
+  url.searchParams.set('v', '1'); url.searchParams.set('origin', pairingOrigin(origin)); url.searchParams.set('code', code);
   return url.toString();
 }
 

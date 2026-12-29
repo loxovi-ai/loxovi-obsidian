@@ -14,7 +14,7 @@ and catches up on the next launch.
   it, but it only works with a **loxovi recorder card (sold separately)** and a
   **loxovi account**.
 - **Network use.** The plugin talks to one server only, the loxovi API at
-  `https://api.claw-chip.com`, over HTTPS. It is needed to:
+  `https://api.loxovi.ai`, over HTTPS. It is needed to:
   - sign in (QR code pairing with the loxovi app, or email and password),
   - list your recordings and download each one's title, summary, action items
     and transcript,
