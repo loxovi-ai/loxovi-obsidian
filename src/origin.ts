@@ -8,7 +8,8 @@ export const DEFAULT_ORIGIN = 'https://api.loxovi.ai';
  * - account folder names are a hash of it (accountOrigin); hashing the new
  *   address would put every recording into a second folder;
  * - the loxovi app only accepts pairing codes that carry it (pairingOrigin);
- * - settings saved by 0.6.2 and earlier contain it (requestOrigin);
+ * - this device's settings are saved with it, so going back to 0.6.2 keeps the
+ *   same folder and a QR code the app accepts (savedOrigin, requestOrigin);
  * - notes written by 0.6.2 and earlier carry it in loxovi_origin (keptOrigin).
  */
 const PREVIOUS_ORIGIN = 'https://api.claw-chip.com';
@@ -18,6 +19,9 @@ const stable = (origin: string) => origin === DEFAULT_ORIGIN ? PREVIOUS_ORIGIN :
 
 /** Address to connect to for a saved one. */
 export const requestOrigin = (saved: string): string => saved === PREVIOUS_ORIGIN ? DEFAULT_ORIGIN : saved;
+
+/** Address to save for the one in use; the reverse of requestOrigin. */
+export const savedOrigin = stable;
 
 /** Address that identifies the account in folder names. Must never change. */
 export const accountOrigin = stable;

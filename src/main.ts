@@ -14,7 +14,7 @@ import { RECORDINGS_VIEW, RecordingsView } from './panel';
 import { ConnectModal } from './connect';
 import { LoxoviSettings } from './settings';
 import { Switcher } from './switch';
-import { DEFAULT_ORIGIN, requestOrigin } from './origin';
+import { DEFAULT_ORIGIN, requestOrigin, savedOrigin } from './origin';
 import { SYSTEM_TIMEZONE, resolveTimezone } from './timezone';
 
 export type LocalConfig = {
@@ -121,9 +121,8 @@ export default class LoxoviPlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.config = { ...defaults(), ...this.app.loadLocalStorage(STORAGE) as Partial<LocalConfig> | null };
-    // Saved by 0.6.2 or earlier: only the address changes; the connection and sync position stay.
-    const origin = requestOrigin(this.config.origin);
-    if (origin !== this.config.origin) { this.config = { ...this.config, origin }; this.save(); }
+    // In memory only: save() keeps the previous address on disk (see savedOrigin).
+    this.config.origin = requestOrigin(this.config.origin);
     setLang(this.interfaceLang());
     await this.loadVault();
     if (!this.config.device) { this.config.device = newDeviceId(platform()); this.config.myDevices = [this.config.device]; this.save(); }
@@ -242,7 +241,7 @@ export default class LoxoviPlugin extends Plugin {
     for (const listener of this.listeners) try { listener(); } catch (error) { console.error('loxovi: listener failed', error); }
     this.settingsTab?.refresh();
   }
-  save(): void { this.app.saveLocalStorage(STORAGE, this.config); }
+  save(): void { this.app.saveLocalStorage(STORAGE, { ...this.config, origin: savedOrigin(this.config.origin) }); }
   async saveRange(range: Range): Promise<void> {
     this.range = range;
     if (this.listed) this.rememberList(this.listed);
