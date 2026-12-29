@@ -358,7 +358,7 @@ export default class LoxoviPlugin extends Plugin {
     await this.stop();
     const previous = this.connected ? new Client(this.config.origin, this.token()) : undefined;
     if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
-    void previous?.revoke().catch(() => { /* the old connection expires on its own */ });
+    if (previous) void this.revoked(previous).then(ok => { if (!ok) new Notice(t('notice.previousNotRevoked'), 15_000); });
     const secretID = `loxovi-${crypto.randomUUID()}`;
     this.app.secretStorage.setSecret(secretID, token);
     this.rebuildIndex();
@@ -383,15 +383,17 @@ export default class LoxoviPlugin extends Plugin {
   async disconnect(): Promise<void> {
     await this.stop();
     const token = this.token();
-    let failure: unknown;
-    if (token) try { await new Client(this.config.origin, token).revoke(); } catch (error) {
-      if (!(error instanceof APIError && error.status === 401)) failure = error;
-    }
+    const revoked = !token || await this.revoked(new Client(this.config.origin, token));
     if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
     this.config = { ...this.config, secretID: '', connection: undefined, state: freshState(), writer: false, invalid: false, job: undefined, askRange: false, older: undefined };
     this.setQueue(null);
     this.save(); this.phase = { kind: 'idle' }; this.notify();
-    if (failure) new Notice(t('notice.error', { message: errorText(failure) }), 6000);
+    if (!revoked) new Notice(t('notice.disconnectedNotRevoked'), 15_000);
+  }
+
+  /** Revoke a connection in the cloud. False when it may still be active there (401: it is already gone). */
+  private async revoked(client: Client): Promise<boolean> {
+    try { await client.revoke(); return true; } catch (error) { return error instanceof APIError && error.status === 401; }
   }
 
   /** Manual take-over (settings toggle on) or hand-off (toggle off). */
