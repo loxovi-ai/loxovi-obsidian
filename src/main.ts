@@ -356,6 +356,8 @@ export default class LoxoviPlugin extends Plugin {
     if (connection.mode !== 'both') throw new UserError('connect.error.mode');
     if (!active() || this.unloaded) throw new Error('cancelled');
     await this.stop();
+    // Cancelled while the running sync was stopping: carry on with the connection we have.
+    if (!active()) { void this.syncNow(); throw new Error('cancelled'); }
     const previous = this.connected ? new Client(this.config.origin, this.token()) : undefined;
     if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
     if (previous) void this.revoked(previous).then(ok => { if (!ok) new Notice(t('notice.previousNotRevoked'), 15_000); });

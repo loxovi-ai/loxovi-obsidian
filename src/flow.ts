@@ -35,18 +35,23 @@ export function connectError(error: unknown, view: ConnectView): string {
  * Email + password → a new connection token with mode=both. The password is
  * only sent to /api/auth/login; the short-lived App session token is used once
  * to create the connection and then dropped. If connecting fails afterwards,
- * the fresh connection is revoked so it doesn't linger in the app.
+ * or `active` turns false (the dialog was closed or switched), the fresh
+ * connection is revoked so it doesn't linger in the app.
  */
 export async function connectWithEmail(request: Requester, email: string, password: string, name: string,
-  connect: (token: string) => Promise<void>): Promise<void> {
+  connect: (token: string) => Promise<void>, active: () => boolean = () => true): Promise<void> {
   if (!email.trim() || !password) throw new APIError(401);
   let login: { token?: string };
   try { login = await request<{ token?: string }>('/api/auth/login', '', 'POST', { email: email.trim(), password }); }
   catch (error) { throw error instanceof APIError && error.status === 400 ? new APIError(401) : error; }
   if (!login?.token) throw new APIError(401);
+  if (!active()) throw new Error('cancelled');
   const created = await request<{ token?: string }>('/api/user/integrations', login.token, 'POST', { name, mode: 'both' });
   if (!created?.token || !TOKEN.test(created.token)) throw new UserError('error.unreadable', {}, 'Unsupported connection response.');
-  try { await connect(created.token); }
+  try {
+    if (!active()) throw new Error('cancelled');
+    await connect(created.token);
+  }
   catch (error) {
     await request('/api/integrations/v1/connection', created.token, 'DELETE').catch(() => {});
     throw error;

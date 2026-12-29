@@ -2,6 +2,7 @@ import { TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
+import { Requester, connectWithEmail } from '../src/flow';
 import { pairingQR } from '../src/pairing';
 import { notePaths } from '../src/sync';
 import { recording } from './helpers';
@@ -16,7 +17,7 @@ const bundled = build({ entryPoints: ['src/main.ts'], bundle: true, write: false
 const connection = { id: 'c1', user_id: 'user-1', name: 'Obsidian', mode: 'both', expires_at: '2099-01-01T00:00:00Z' };
 
 type Request = { url: string; method: string; headers?: Record<string, string> };
-async function start(t: TestContext, saved: Record<string, unknown> | null) {
+async function start(t: TestContext, saved: Record<string, unknown> | null, onRequest?: (request: Request) => Promise<void> | void) {
   const requests: Request[] = [];
   const storage = new Map<string, unknown>([['loxovi-v1', saved]]);
   let writes = 0;
@@ -33,6 +34,7 @@ async function start(t: TestContext, saved: Record<string, unknown> | null) {
     Plugin, Platform: { isMobile: true }, getLanguage: () => 'en', requireApiVersion: () => true,
     requestUrl: async (request: Request) => {
       requests.push(request);
+      await onRequest?.(request);
       const json = request.url.endsWith('/me') ? connection : { changes: [], next_cursor: '42', has_more: false };
       return { status: 200, headers: {}, json, text: JSON.stringify(json), arrayBuffer: new ArrayBuffer(0) };
     },
@@ -46,7 +48,7 @@ async function start(t: TestContext, saved: Record<string, unknown> | null) {
     metadataCache: { on() {}, getFileCache: () => null },
     workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [], getActiveViewOfType: () => null, iterateAllLeaves() {} },
   };
-  const module = { exports: {} as { default: new (app: unknown, manifest: unknown) => { onload(): Promise<void>; onunload(): void; syncNow(): Promise<void>; config: { origin: string }; settingsTab?: unknown } } };
+  const module = { exports: {} as { default: new (app: unknown, manifest: unknown) => { onload(): Promise<void>; onunload(): void; syncNow(): Promise<void>; config: { origin: string }; connect(token: string, origin: string, active: () => boolean): Promise<void>; settingsTab?: unknown } } };
   const require = createRequire(import.meta.url);
   new Function('module', 'exports', 'require', (await bundled).outputFiles[0].text)(module, module.exports, (id: string) => id === 'obsidian' ? obsidian : require(id));
   const plugin = new module.exports.default(app, { id: 'loxovi' });
@@ -54,7 +56,7 @@ async function start(t: TestContext, saved: Record<string, unknown> | null) {
   await plugin.onload();
   plugin.settingsTab = undefined; // Not under test; it needs Obsidian's own settings classes.
   const config = () => storage.get('loxovi-v1') as Record<string, unknown>;
-  return { plugin, requests, config, writes: () => writes };
+  return { plugin, requests, config, storage, writes: () => writes };
 }
 
 const connected = (origin: string) => ({
@@ -118,5 +120,41 @@ test('upgrade, back to 0.6.2, upgrade again: same saved address, folder and QR c
     // 0.6.2 uses the saved address as it is, for the folder, the QR code and requests, and saves it back.
     assert.equal(config().origin, OLD);
     saved = config();
+  }
+});
+
+test('email sign-in cancelled at any point: the new connection is revoked, the current one stays', async t => {
+  const fresh = 'cci_' + 'd'.repeat(64);
+  for (const stage of ['login', 'create', 'check', 'stopping the sync']) {
+    let active = true, release = () => {};
+    const saved = { ...connected(OLD), job: { key: 'j', kind: 'first', from: null, queued: true, next: 0, total: 1, written: 0, failed: [], paused: true } };
+    const { plugin, storage } = await start(t, saved, async request => {
+      const isFresh = request.headers?.Authorization === `Bearer ${fresh}`;
+      if (stage === 'check' && isFresh) active = false;
+      if (stage === 'stopping the sync') {
+        // The running sync waits for its answer; the dialog is closed while connect() waits for that sync.
+        if (request.url.includes('/changes') && active) await new Promise<void>(resolve => { release = resolve; });
+        if (isFresh) setTimeout(() => { active = false; release(); }, 20);
+      }
+    });
+    storage.set('loxovi-queue-v1', [{ id: 'rec_x', created: 1 }]);
+    const before = structuredClone([...storage]);
+    if (stage === 'stopping the sync') { void plugin.syncNow(); await new Promise(resolve => setTimeout(resolve, 20)); }
+
+    const calls: string[] = [];
+    const server = (async (path: string, token: string, method: string) => {
+      calls.push(`${method} ${path}${token === fresh ? ' (new)' : ''}`);
+      if (path === '/api/auth/login') { if (stage === 'login') active = false; return { token: 'app-jwt' }; }
+      if (path === '/api/user/integrations') { if (stage === 'create') active = false; return { token: fresh }; }
+      return undefined;
+    }) as Requester;
+    await assert.rejects(connectWithEmail(server, 'a@b.c', 'pw', 'Obsidian', token => plugin.connect(token, NEW, () => active), () => active), /cancelled/, stage);
+
+    assert.deepEqual(calls.slice(1), stage === 'login' ? [] : ['POST /api/user/integrations', 'DELETE /api/integrations/v1/connection (new)'], stage);
+    // The sync that was already running may still finish, which only updates its time.
+    const after = structuredClone([...storage]) as [string, { state?: { lastSuccess?: string } }][];
+    after[0][1].state!.lastSuccess = saved.state.lastSuccess;
+    assert.deepEqual(after, before, stage);
+    plugin.onunload();
   }
 });

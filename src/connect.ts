@@ -25,7 +25,8 @@ export const SHOW_TOKEN_LOGIN = false;
 export class ConnectModal extends Modal {
   private view: View;
   private session?: PairingSession;
-  private busy = false;
+  /** The email or token sign-in in progress; dropped when its view goes away, which cancels it. */
+  private attempt?: object;
 
   constructor(app: App, private plugin: LoxoviPlugin) {
     super(app);
@@ -38,10 +39,12 @@ export class ConnectModal extends Modal {
     this.show(this.view);
   }
 
-  onClose(): void { this.session?.stop(); this.session = undefined; this.contentEl.empty(); }
+  onClose(): void { this.stopSignIn(); this.contentEl.empty(); }
+
+  private stopSignIn(): void { this.session?.stop(); this.session = undefined; this.attempt = undefined; }
 
   private show(view: View): void {
-    this.session?.stop(); this.session = undefined;
+    this.stopSignIn();
     this.view = view;
     const root = this.contentEl;
     root.empty();
@@ -142,18 +145,21 @@ export class ConnectModal extends Modal {
     }
     let submit!: HTMLButtonElement;
     const run = async () => {
-      if (this.busy) return;
+      if (this.attempt) return;
+      const attempt = this.attempt = {};
+      const active = () => this.attempt === attempt;
       const err = error();
       err.addClass('is-hidden');
-      this.busy = true; submit.disabled = true; submit.setText(t('connect.connecting'));
+      submit.disabled = true; submit.setText(t('connect.connecting'));
       try {
-        if (view === 'email') await this.viaEmail(inputs[0].value.trim(), inputs[1].value);
-        else await this.viaToken(inputs[0].value.trim());
-        this.close();
+        if (view === 'email') await this.viaEmail(inputs[0].value.trim(), inputs[1].value, active);
+        else await this.viaToken(inputs[0].value.trim(), active);
+        if (active()) this.close();
       } catch (e) {
+        if (!active()) return; // Cancelled: this form is gone.
         err.setText(connectError(e, view)); err.removeClass('is-hidden');
         if (view === 'email') inputs[1].value = '';
-      } finally { this.busy = false; submit.disabled = false; submit.setText(t('connect.action')); }
+      } finally { if (active()) this.attempt = undefined; submit.disabled = false; submit.setText(t('connect.action')); }
     };
     form.addEventListener('submit', evt => { evt.preventDefault(); void run(); });
     this.footer(root, view, actions => {
@@ -167,15 +173,15 @@ export class ConnectModal extends Modal {
     window.setTimeout(() => inputs[0].focus(), 50);
   }
 
-  private async viaEmail(email: string, password: string): Promise<void> {
+  private async viaEmail(email: string, password: string, active: () => boolean): Promise<void> {
     const origin = apiOrigin(this.plugin.config.origin);
     const device = deviceName(this.plugin.config.device);
     await connectWithEmail((path, token, method, body) => request(origin, path, token, method, body), email, password,
-      device ? `Obsidian · ${device}` : 'Obsidian', token => this.plugin.connect(token, origin));
+      device ? `Obsidian · ${device}` : 'Obsidian', token => this.plugin.connect(token, origin, active), active);
   }
 
-  private async viaToken(token: string): Promise<void> {
-    await connectWithToken(token, value => this.plugin.connect(value, this.plugin.config.origin));
+  private async viaToken(token: string, active: () => boolean): Promise<void> {
+    await connectWithToken(token, value => this.plugin.connect(value, this.plugin.config.origin, active));
   }
 }
 
