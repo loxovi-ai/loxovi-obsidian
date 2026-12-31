@@ -9,7 +9,9 @@ export const DEFAULT_ORIGIN = 'https://api.loxovi.ai';
  *   address would put every recording into a second folder;
  * - the loxovi app only accepts pairing codes that carry it (pairingOrigin);
  * - this device's settings are saved with it, so going back to 0.6.2 keeps the
- *   same folder and a QR code the app accepts (savedOrigin, requestOrigin);
+ *   same folder and a QR code the app accepts (savedOrigin, requestOrigin).
+ *   A saved new address was therefore put there by hand; its folder is named
+ *   after the new address and stays that way (folderOrigin in main.ts);
  * - notes written by 0.6.2 and earlier carry it in loxovi_origin (keptOrigin).
  */
 const PREVIOUS_ORIGIN = 'https://api.claw-chip.com';

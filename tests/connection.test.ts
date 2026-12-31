@@ -1,0 +1,198 @@
+import { TestContext, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+
+// The real plugin class with a stand-in for Obsidian and a scripted server:
+// what a late or unexplained answer may do to the connection on this device.
+const OLD = 'https://api.claw-chip.com', NEW = 'https://api.loxovi.ai';
+const TOKEN = 'cci_' + 'c'.repeat(64), FRESH = 'cci_' + 'd'.repeat(64);
+const GONE = { status: 401, body: '{"error":"invalid, expired or revoked integration token"}' };
+const SCOPE = { status: 403, body: '{"error":"connection does not allow this content mode"}' };
+type Answer = { status: number; body?: string };
+type Request = { url: string; method: string; headers?: Record<string, string> };
+type Plugin = {
+  onload(): Promise<void>; onunload(): void; syncNow(manual?: boolean): Promise<void>; disconnect(): Promise<void>;
+  connect(token: string, origin: string, active?: () => boolean): Promise<void>; startRange(range: unknown, count?: number): Promise<void>;
+  config: { origin: string; invalid: boolean; secretID: string; state: { cursor: string } }; phase: { kind: string; retryAt?: number }; settingsTab?: unknown;
+};
+
+const bundled = build({ entryPoints: ['src/main.ts'], bundle: true, write: false, external: ['obsidian'], format: 'cjs', platform: 'node', target: 'es2022', logLevel: 'silent' });
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+const connection = (id: string) => ({ id, user_id: 'user-1', name: 'Obsidian', mode: 'both', expires_at: '2099-01-01T00:00:00Z' });
+const job = { key: 'j', kind: 'first', from: null, queued: true, next: 0, total: 1, written: 0, failed: [], paused: true };
+const queue = [{ id: 'rec_x', created: 1 }];
+const saved = (changes: Record<string, unknown> = {}) => ({
+  origin: OLD, folder: 'loxovi', timezone: 'Asia/Shanghai', secretID: 'loxovi-secret', connection: connection('c1'),
+  state: { cursor: '42', lastSuccess: '2026-12-20T00:00:00.000Z', retry: [] }, device: 'mac-3f9c', myDevices: ['mac-3f9c'],
+  writer: true, writerSince: 5, seen: [], invalid: false, panelShown: true, askRange: false, ...changes,
+});
+
+async function start(t: TestContext, config: Record<string, unknown>, answer: (request: Request, token: string) => Promise<Answer | void> | Answer | void) {
+  t.mock.method(console, 'error', () => {});
+  (globalThis as { createFragment?: unknown }).createFragment = () => 'invalid'; // The notice with a "Reconnect" button.
+  const requests: string[] = [], notices: string[] = [], files = new Map<string, string>();
+  const storage = new Map<string, unknown>([['loxovi-v1', config], ['loxovi-queue-v1', queue]]), secrets = new Map([['loxovi-secret', TOKEN]]);
+  const el = { addClass() {}, setAttribute() {} };
+  class Base {
+    constructor(public app: unknown, public manifest: unknown) {}
+    async loadData() { return { range: { preset: 'all', from: null, chosenAt: 1 }, noteLang: 'zh' }; }
+    async saveData() {}
+    addRibbonIcon() { return el; }
+    registerView() {} addCommand() {} removeCommand() {} addSettingTab() {} registerEvent() {} registerInterval(id: number) { clearInterval(id); }
+    registerDomEvent() {} registerMarkdownPostProcessor() {} register() {}
+  }
+  class Modal { open() {} close() {} }
+  class Notice { constructor(text: string) { notices.push(text); } hide() {} }
+  const known: Record<string, unknown> = {
+    Plugin: Base, Modal, Notice, Platform: { isMobile: true }, getLanguage: () => 'en', requireApiVersion: () => true,
+    requestUrl: async (request: Request) => {
+      const token = (request.headers?.Authorization ?? '').slice(7), url = new URL(request.url);
+      requests.push(`${request.method} ${url.pathname.replace('/api/integrations/v1', '')}${url.search}${token === FRESH ? ' (new)' : ''}`);
+      const scripted = await answer(request, token);
+      const body = scripted ? scripted.body ?? '' : request.method === 'DELETE' ? '' : url.pathname.endsWith('/me') ? JSON.stringify(connection(token === FRESH ? 'c2' : 'c1'))
+        : url.pathname.endsWith('/recordings') ? '{"recordings":[],"next_cursor":""}'
+        : url.pathname.includes('/recordings/') ? JSON.stringify({ id: 'rec_1', title: 'T', created_at: '2026-12-18T02:15:00Z', revision: '7', ready: true, mode: 'both', duration_seconds: 5, summary: 'S', transcript: '' })
+        : url.searchParams.get('cursor') === '0' ? '{"changes":[{"cursor":"42","recording_id":"rec_0","revision":"1","kind":"upsert"}],"next_cursor":"42","has_more":false}'
+        : '{"changes":[],"next_cursor":"42","has_more":false}';
+      return { status: scripted ? scripted.status : request.method === 'DELETE' ? 204 : 200, text: body, get json() { return JSON.parse(body) as unknown; } };
+    },
+  };
+  const obsidian = new Proxy(known, { get: (target, key: string) => target[key] ??= class {} });
+  const app = {
+    loadLocalStorage: (key: string) => structuredClone(storage.get(key) ?? null),
+    saveLocalStorage: (key: string, value: unknown) => { storage.set(key, structuredClone(value)); },
+    secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null, setSecret: (id: string, value: string) => { secrets.set(id, value); } },
+    vault: { on() {}, getMarkdownFiles: () => [], getAbstractFileByPath: () => null, createFolder: async () => {}, create: async (path: string, body: string) => { files.set(path, body); } },
+    metadataCache: { on() {}, getFileCache: () => null },
+    workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [], getActiveViewOfType: () => null, iterateAllLeaves() {} },
+  };
+  const module = { exports: {} as { default: new (app: unknown, manifest: unknown) => Plugin } };
+  const require = createRequire(import.meta.url);
+  new Function('module', 'exports', 'require', (await bundled).outputFiles[0].text)(module, module.exports, (id: string) => id === 'obsidian' ? obsidian : require(id));
+  const plugin = new module.exports.default(app, { id: 'loxovi' });
+  t.after(() => plugin.onunload());
+  await plugin.onload();
+  plugin.settingsTab = undefined;
+  const state = () => structuredClone({ storage: [...storage], secrets: [...secrets] });
+  return { plugin, requests, notices, files, secrets, state, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
+}
+
+const LATE: [string, Answer | 'offline', number][] = [
+  ['confirmed', { status: 204 }, 0], ['already gone', GONE, 0], ['503', { status: 503 }, 1],
+  ['403 from a proxy', { status: 403, body: '<html>' }, 1], ['401 of unknown origin', { status: 401, body: '{"error":"login required"}' }, 1], ['offline', 'offline', 1],
+];
+
+test('a late answer to Disconnect never touches a later connection, its progress or its queue', async t => {
+  for (const [name, late, notices] of LATE) for (const invalid of [true, false]) {
+    let release = () => {};
+    const p = await start(t, saved({ invalid, job }), async (request, token) => {
+      if (request.method !== 'DELETE' || token !== TOKEN) return;
+      await new Promise<void>(resolve => { release = resolve; });
+      if (late === 'offline') throw new Error('net::ERR');
+      return late;
+    });
+    const disconnecting = [p.plugin.disconnect(), p.plugin.disconnect()]; // A double click.
+    await flush();
+    disconnecting.push(p.plugin.disconnect()); // And once more while the request is under way.
+    assert.equal(p.config().secretID, '', name);
+    assert.equal(p.secrets.get('loxovi-secret'), '', name);
+
+    await p.plugin.connect(FRESH, NEW);
+    await p.plugin.startRange({ preset: 'all', from: null, chosenAt: 2 }, 0);
+    await flush();
+    assert.equal(p.config().state.cursor, '42', name);
+    p.plugin.config = { ...p.plugin.config, job } as Plugin['config'];
+    (p.plugin as unknown as { save(): void; setQueue(q: unknown): void }).setQueue(queue);
+    (p.plugin as unknown as { save(): void }).save();
+    const before = p.state();
+
+    release(); await Promise.all(disconnecting); await flush();
+    assert.deepEqual(p.state(), before, name);
+    assert.equal(p.secrets.get(p.config().secretID), FRESH, name);
+    assert.deepEqual(p.requests.filter(r => r.startsWith('DELETE')), ['DELETE /connection'], name);
+    assert.equal(p.notices.length, notices, `${name}: ${p.notices.join()}`);
+    p.plugin.onunload();
+  }
+});
+
+test('Disconnect waiting for a running sync leaves a connection made meanwhile alone', async t => {
+  let release = () => {};
+  const p = await start(t, saved(), async request => { if (request.url.includes('/changes')) await new Promise<void>(resolve => { release = resolve; }); });
+  void p.plugin.syncNow(); await flush();
+  const connecting = p.plugin.connect(FRESH, NEW); await flush();
+  const disconnecting = p.plugin.disconnect(); await flush();
+  release(); await Promise.all([connecting, disconnecting]); await flush();
+  assert.equal(p.secrets.get(p.config().secretID), FRESH);
+  assert.deepEqual(p.requests.filter(r => r.startsWith('DELETE')), ['DELETE /connection']); // The old one, once.
+});
+
+test('only the service\'s own refusal stops syncing until you reconnect', async t => {
+  for (const refusal of [GONE, SCOPE]) {
+    const p = await start(t, saved(), request => request.url.endsWith('/me') ? refusal : undefined);
+    await p.plugin.syncNow();
+    assert.equal(p.config().invalid, true);
+    assert.deepEqual([p.plugin.phase.kind, p.notices.length], ['paused', 1]);
+    await p.plugin.syncNow();
+    assert.equal(p.requests.length, 1, 'no more requests');
+  }
+});
+
+test('an unexplained 401/403 pauses writing, is checked again by itself, and sync goes on from the same place', async t => {
+  const odd: Answer[] = [
+    { status: 401 }, { status: 403 }, { status: 403, body: '<html>Blocked</html>' }, { status: 401, body: '{"error":"login required"}' },
+    { status: 401, body: '{"error":{"code":"x"}}' }, { status: 403, body: GONE.body }, { status: 401, body: SCOPE.body }, { status: 403, body: 'null' },
+  ];
+  for (const answer of odd) for (const where of ['/me', '/changes']) {
+    const name = `${where} ${JSON.stringify(answer)}`;
+    let blocked = true;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const p = await start(t, saved({ job }), request => blocked && request.url.includes(where) ? answer : undefined);
+    const before = p.state();
+    void p.plugin.syncNow(); await flush();
+    assert.deepEqual([p.config().invalid, p.plugin.phase.kind, p.notices.length], [false, 'offline', 0], name);
+    t.mock.timers.tick(30_000); await flush(); // Second check: still blocked, so the wait doubles.
+    const checks = p.requests.filter(r => r === 'GET /me').length;
+    assert.equal(checks, 2, name);
+    assert.deepEqual(p.state(), before, `${name}: nothing changed`);
+    assert.equal(p.files.size, 0);
+    blocked = false;
+    t.mock.timers.tick(30_000); await flush();
+    assert.equal(p.requests.filter(r => r === 'GET /me').length, checks, `${name}: backs off`);
+    t.mock.timers.tick(30_000); await flush();
+    assert.equal(p.plugin.phase.kind, 'idle', name);
+    assert.ok(p.requests.at(-1)!.startsWith('GET /changes?cursor=42'), name);
+    assert.deepEqual([p.config().secretID, p.config().invalid], ['loxovi-secret', false]);
+    p.plugin.onunload(); t.mock.timers.reset();
+  }
+});
+
+test('paused by a refusal: reconnecting the same account goes on from 42; disconnecting first starts over', async t => {
+  const reconnect = await start(t, saved({ invalid: true, job }), () => {});
+  await reconnect.plugin.connect(FRESH, NEW); await flush();
+  assert.ok(reconnect.requests.includes('GET /changes?cursor=42&limit=100 (new)'));
+  assert.ok(!reconnect.requests.some(r => r.includes('cursor=0')));
+  assert.deepEqual([reconnect.config().state.cursor, reconnect.config().askRange, reconnect.queue()], ['42', false, queue]);
+
+  const first = await start(t, saved({ invalid: true, job }), () => {});
+  await first.plugin.disconnect();
+  assert.deepEqual([first.config().state.cursor, first.queue()], ['0', null]);
+  await first.plugin.connect(FRESH, NEW);
+  assert.deepEqual([first.config().state.cursor, first.config().askRange], ['0', true]);
+});
+
+test('the new address saved by hand under 0.6.2 stays saved and keeps its own folder', async t => {
+  const page = (request: Request) => new URL(request.url).searchParams.get('cursor') === '42'
+    ? { status: 200, body: '{"changes":[{"cursor":"43","recording_id":"rec_1","revision":"7","kind":"upsert"}],"next_cursor":"43","has_more":false}' } : undefined;
+  const folders = [];
+  for (const origin of [NEW, OLD]) {
+    const p = await start(t, saved({ origin }), page);
+    await p.plugin.syncNow();
+    assert.equal(p.config().origin, origin);
+    assert.equal(p.plugin.config.origin, NEW);
+    folders.push([...p.files.keys()][0].split('/')[1]);
+  }
+  // sha256("<address>\nuser-1"), first 16 characters.
+  const { createHash } = await import('node:crypto');
+  assert.deepEqual(folders, [NEW, OLD].map(o => createHash('sha256').update(`${o}\nuser-1`).digest('hex').slice(0, 16)));
+});

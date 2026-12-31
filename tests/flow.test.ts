@@ -81,3 +81,33 @@ test('connect dialog: every view links on, and the QR code is always reachable (
   // Tokens shown: QR → email → token → QR.
   assert.deepEqual(['qr', 'email', 'token'].map(v => connectSwitch(v as ConnectView, true).to), ['email', 'token', 'qr']);
 });
+
+test('email cancelled after the connection was created: only the new one is revoked; an unconfirmed revocation is reported', async () => {
+  const answers: [string, unknown, number][] = [
+    ['204', undefined, 0],
+    ['401 in the service\'s words', new APIError(401, 'invalid, expired or revoked integration token'), 0],
+    ['401 of unknown origin', new APIError(401), 1], ['403', new APIError(403), 1], ['503', new APIError(503), 1], ['offline', new NetworkError('x'), 1],
+    ['a page answering 200', {}, 1],
+  ];
+  for (const [name, answer, expected] of answers) {
+    let active = true, warnings = 0;
+    const { request, calls } = fake({ 'POST /api/auth/login': { token: 'app-jwt' }, 'DELETE /api/integrations/v1/connection': answer });
+    const late = (async (path: string, token: string, method: string, body?: unknown) => {
+      if (path !== '/api/user/integrations') return request(path, token, method, body);
+      active = false; return { token: TOKEN }; // The dialog closes while the connection is being created.
+    }) as Requester;
+    await assert.rejects(connectWithEmail(late, 'a@b.c', 'pw', 'O', async () => assert.fail('connected after closing'), () => active, () => { warnings++; }), /cancelled/, name);
+    assert.deepEqual(calls.filter(c => c.method === 'DELETE').map(c => c.token), [TOKEN], name);
+    assert.equal(warnings, expected, name);
+  }
+});
+
+test('email: a lost answer to creating the connection is reported, a refusal is not', async () => {
+  for (const [answer, expected] of [[new NetworkError('timeout'), 1], [new APIError(502), 1], [new SyntaxError('not JSON'), 1], [{ token: 'odd' }, 1], [new APIError(400, 'limit'), 0], [new APIError(401), 0]] as [unknown, number][]) {
+    let warnings = 0;
+    const { request, calls } = fake({ 'POST /api/auth/login': { token: 'app-jwt' }, 'POST /api/user/integrations': answer });
+    await assert.rejects(connectWithEmail(request, 'a@b.c', 'pw', 'O', async () => {}, () => true, () => { warnings++; }));
+    assert.equal(warnings, expected, String(answer));
+    assert.ok(calls.every(c => c.method !== 'DELETE'));
+  }
+});

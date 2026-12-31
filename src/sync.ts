@@ -8,17 +8,38 @@ export type Connection = { id: string; user_id: string; name: string; mode: stri
 export type Change = { cursor: string; recording_id: string; revision: string; kind: 'upsert' | 'deleted' };
 export type ChangePage = { changes: Change[]; next_cursor: string; has_more: boolean };
 
+/**
+ * How the loxovi service itself refuses a connection: these exact `error`
+ * texts, with no code (gochat-server internal/store/integration_store.go).
+ * 401 covers expired, revoked and unknown tokens and disabled accounts; 403 a
+ * connection that may not read both contents. Proxies, firewalls and sign-in
+ * pages answer 401/403 too, but not with these texts.
+ */
+const REJECTED: Partial<Record<number, string>> = {
+  401: 'invalid, expired or revoked integration token',
+  403: 'connection does not allow this content mode',
+};
+
 export class APIError extends Error {
-  constructor(public status: number, public detail = '') {
-    super(status === 401 ? 'Connection expired or revoked.' : status === 403 ? 'This connection is not allowed to read recordings.' : `loxovi request failed (${status}).`);
-  }
+  constructor(public status: number, public detail = '') { super(`loxovi request failed (${status}).`); }
+  /** The service refused this connection for good. Any other 401/403 may pass, so it is retried. */
+  get rejected(): boolean { return REJECTED[this.status] === this.detail; }
 }
 export class NetworkError extends Error {}
+
+/**
+ * Whether the service confirmed that a connection has ended: its 204 (the only
+ * answer `request` returns as undefined), or its own word that the token is no
+ * longer valid. After anything else the connection may still be active.
+ */
+export async function ended(answer: Promise<unknown>): Promise<boolean> {
+  try { return await answer === undefined; } catch (error) { return error instanceof APIError && error.status === 401 && error.rejected; }
+}
 
 /** One line of user-facing text for an error, in the current language (design §5 "报错"). */
 export function errorText(error: unknown): string {
   if (error instanceof UserError) return error.text();
-  if (error instanceof APIError) return error.status === 401 ? t('error.expired') : error.status === 403 ? t('error.forbidden') : t('error.requestFailed', { status: error.status });
+  if (error instanceof APIError) return !error.rejected ? t('error.requestFailed', { status: error.status }) : t(error.status === 401 ? 'error.expired' : 'error.forbidden');
   if (error instanceof NetworkError) return t('connect.offline');
   return error instanceof Error ? error.message : String(error);
 }
@@ -39,7 +60,11 @@ export function stopsRun(error: unknown): boolean {
 export type Scope = { from: number | null; known?: ReadonlyMap<string, number> };
 export const createdAt = (r: Pick<Recording, 'created_at'>) => Date.parse(r.created_at);
 
-export type Settings = { folder: string; timezone: string; origin: string; userID: string; device: string; lang: Lang };
+export type Settings = {
+  folder: string; timezone: string; origin: string; userID: string; device: string; lang: Lang;
+  /** Address the account folder is named after, when it isn't accountOrigin(origin). */
+  folderOrigin?: string;
+};
 /**
  * cursor: change feed position. retry: recordings whose history download
  * failed; the next incremental sync tries them again.
@@ -61,11 +86,11 @@ export function apiOrigin(value: string): string {
 }
 
 export type Paths = { summary: string; transcript: string; summaryBase: string; transcriptBase: string };
-export async function notePaths(r: Pick<Recording, 'id' | 'created_at'>, s: Pick<Settings, 'folder' | 'origin' | 'userID'>): Promise<Paths> {
+export async function notePaths(r: Pick<Recording, 'id' | 'created_at'>, s: Pick<Settings, 'folder' | 'origin' | 'userID' | 'folderOrigin'>): Promise<Paths> {
   const created = new Date(r.created_at);
   if (!Number.isFinite(created.getTime())) throw new UserError('error.badDate', {}, 'Recording has an invalid creation date.');
   const month = created.toISOString().slice(0, 7); // UTC: stable across timezone changes.
-  const account = (await digest(`${accountOrigin(s.origin)}\n${s.userID}`)).slice(0, 16);
+  const account = (await digest(`${s.folderOrigin ?? accountOrigin(s.origin)}\n${s.userID}`)).slice(0, 16);
   const id = /^[A-Za-z0-9_-]{1,100}$/.test(r.id) ? r.id : (await digest(r.id)).slice(0, 32);
   const dir = `${safeFolder(s.folder)}/${account}/${month}`;
   return { summary: `${dir}/${id}.md`, transcript: `${dir}/${id}.transcript.md`, summaryBase: id, transcriptBase: `${id}.transcript` };

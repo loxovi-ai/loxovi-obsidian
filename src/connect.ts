@@ -112,7 +112,7 @@ export class ConnectModal extends Modal {
         if (this.session !== session) return;
         session.stop();
         problem(connectError(error, 'qr'), 'connect.retry');
-      }, (token, active) => this.plugin.connect(token, origin, active));
+      }, (token, active) => this.plugin.connect(token, origin, active), () => this.plugin.signInUnconfirmed());
       this.session = session;
       void session.start();
     };
@@ -177,7 +177,7 @@ export class ConnectModal extends Modal {
     const origin = apiOrigin(this.plugin.config.origin);
     const device = deviceName(this.plugin.config.device);
     await connectWithEmail((path, token, method, body) => request(origin, path, token, method, body), email, password,
-      device ? `Obsidian · ${device}` : 'Obsidian', token => this.plugin.connect(token, origin, active), active);
+      device ? `Obsidian · ${device}` : 'Obsidian', token => this.plugin.connect(token, origin, active), active, () => this.plugin.signInUnconfirmed());
   }
 
   private async viaToken(token: string, active: () => boolean): Promise<void> {

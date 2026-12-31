@@ -1,5 +1,5 @@
 import { UserError, t } from './i18n';
-import { APIError, NetworkError } from './sync';
+import { APIError, NetworkError, ended } from './sync';
 
 export type ConnectView = 'qr' | 'email' | 'token';
 export type Requester = <T>(path: string, token: string, method: string, body?: unknown) => Promise<T>;
@@ -36,24 +36,32 @@ export function connectError(error: unknown, view: ConnectView): string {
  * only sent to /api/auth/login; the short-lived App session token is used once
  * to create the connection and then dropped. If connecting fails afterwards,
  * or `active` turns false (the dialog was closed or switched), the fresh
- * connection is revoked so it doesn't linger in the app.
+ * connection is revoked so it doesn't linger in the app. `unconfirmed` is
+ * called when a new connection may be left in the cloud: the server didn't
+ * confirm the revocation, or its answer to creating one was lost.
  */
 export async function connectWithEmail(request: Requester, email: string, password: string, name: string,
-  connect: (token: string) => Promise<void>, active: () => boolean = () => true): Promise<void> {
+  connect: (token: string) => Promise<void>, active: () => boolean = () => true, unconfirmed: () => void = () => {}): Promise<void> {
   if (!email.trim() || !password) throw new APIError(401);
   let login: { token?: string };
   try { login = await request<{ token?: string }>('/api/auth/login', '', 'POST', { email: email.trim(), password }); }
   catch (error) { throw error instanceof APIError && error.status === 400 ? new APIError(401) : error; }
   if (!login?.token) throw new APIError(401);
   if (!active()) throw new Error('cancelled');
-  const created = await request<{ token?: string }>('/api/user/integrations', login.token, 'POST', { name, mode: 'both' });
-  if (!created?.token || !TOKEN.test(created.token)) throw new UserError('error.unreadable', {}, 'Unsupported connection response.');
+  let created: { token?: string };
+  try { created = await request<{ token?: string }>('/api/user/integrations', login.token, 'POST', { name, mode: 'both' }); }
+  catch (error) {
+    // Refused (4xx): nothing was created. No answer or a gateway error: it may have been.
+    if (!(error instanceof APIError) || error.status >= 500 || error.status === 408) unconfirmed();
+    throw error;
+  }
+  if (!created?.token || !TOKEN.test(created.token)) { unconfirmed(); throw new UserError('error.unreadable', {}, 'Unsupported connection response.'); }
   try {
     if (!active()) throw new Error('cancelled');
     await connect(created.token);
   }
   catch (error) {
-    await request('/api/integrations/v1/connection', created.token, 'DELETE').catch(() => {});
+    if (!await ended(request('/api/integrations/v1/connection', created.token, 'DELETE'))) unconfirmed();
     throw error;
   }
 }

@@ -3,7 +3,7 @@ import { Client } from './api';
 import { Lang, UserError, getLang, setLang, t } from './i18n';
 import { statusBarKey } from './status';
 import { UiPreference, isLang, noteLang, uiLang } from './language';
-import { APIError, Connection, NetworkError, Settings, SyncEngine, SyncState, apiOrigin, errorText, fastForward, freshState, notePaths, safeFolder, writeRecording } from './sync';
+import { APIError, Connection, NetworkError, Settings, SyncEngine, SyncState, apiOrigin, ended, errorText, fastForward, freshState, notePaths, safeFolder, writeRecording } from './sync';
 import { Job, Speed, newJob, runJob, showsCard } from './history';
 import { Listed, QueueItem, Range, buildQueue, fallbackRange, inRange } from './range';
 import { RangeModal } from './range-modal';
@@ -118,9 +118,13 @@ export default class LoxoviPlugin extends Plugin {
   /** Set by stop(): the running sync ends after the current recording. */
   private cancelRun = false;
   private rerun = false;
+  /** Set when the new address was saved by hand before 0.7.0: keep it and the folder named after it. */
+  private folderOrigin?: string;
 
   async onload(): Promise<void> {
-    this.config = { ...defaults(), ...this.app.loadLocalStorage(STORAGE) as Partial<LocalConfig> | null };
+    const saved = this.app.loadLocalStorage(STORAGE) as Partial<LocalConfig> | null;
+    if (saved?.origin === DEFAULT_ORIGIN) this.folderOrigin = DEFAULT_ORIGIN;
+    this.config = { ...defaults(), ...saved };
     // In memory only: save() keeps the previous address on disk (see savedOrigin).
     this.config.origin = requestOrigin(this.config.origin);
     setLang(this.interfaceLang());
@@ -241,7 +245,7 @@ export default class LoxoviPlugin extends Plugin {
     for (const listener of this.listeners) try { listener(); } catch (error) { console.error('loxovi: listener failed', error); }
     this.settingsTab?.refresh();
   }
-  save(): void { this.app.saveLocalStorage(STORAGE, { ...this.config, origin: savedOrigin(this.config.origin) }); }
+  save(): void { this.app.saveLocalStorage(STORAGE, { ...this.config, origin: this.folderOrigin ?? savedOrigin(this.config.origin) }); }
   async saveRange(range: Range): Promise<void> {
     this.range = range;
     if (this.listed) this.rememberList(this.listed);
@@ -360,7 +364,7 @@ export default class LoxoviPlugin extends Plugin {
     if (!active()) { void this.syncNow(); throw new Error('cancelled'); }
     const previous = this.connected ? new Client(this.config.origin, this.token()) : undefined;
     if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
-    if (previous) void this.revoked(previous).then(ok => { if (!ok) new Notice(t('notice.previousNotRevoked'), 15_000); });
+    if (previous) void ended(previous.revoke()).then(ok => { if (!ok) new Notice(t('notice.previousNotRevoked'), 15_000); });
     const secretID = `loxovi-${crypto.randomUUID()}`;
     this.app.secretStorage.setSecret(secretID, token);
     this.rebuildIndex();
@@ -382,21 +386,28 @@ export default class LoxoviPlugin extends Plugin {
     void this.syncNow();
   }
 
+  /**
+   * This device is disconnected first, in one step; the cloud's answer, however
+   * late, only decides whether a notice appears. It can't touch a connection
+   * made in the meantime.
+   */
   async disconnect(): Promise<void> {
+    const secretID = this.config.secretID;
+    if (!secretID) return;
     await this.stop();
-    const token = this.token();
-    const revoked = !token || await this.revoked(new Client(this.config.origin, token));
-    if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
+    // Disconnected or replaced while the sync was stopping; whoever did that also revoked this connection.
+    if (this.config.secretID !== secretID) return;
+    const token = this.token(), client = this.client();
+    this.rangeModal?.dismiss();
+    this.app.secretStorage.setSecret(secretID, '');
     this.config = { ...this.config, secretID: '', connection: undefined, state: freshState(), writer: false, invalid: false, job: undefined, askRange: false, older: undefined };
     this.setQueue(null);
     this.save(); this.phase = { kind: 'idle' }; this.notify();
-    if (!revoked) new Notice(t('notice.disconnectedNotRevoked'), 15_000);
+    if (token && !await ended(client.revoke())) new Notice(t('notice.disconnectedNotRevoked'), 15_000);
   }
 
-  /** Revoke a connection in the cloud. False when it may still be active there (401: it is already gone). */
-  private async revoked(client: Client): Promise<boolean> {
-    try { await client.revoke(); return true; } catch (error) { return error instanceof APIError && error.status === 401; }
-  }
+  /** A sign-in that didn't finish may have left a new connection in the cloud. Shown even when the dialog is closed. */
+  signInUnconfirmed(): void { new Notice(t('notice.signInNotRevoked'), 15_000); }
 
   /** Manual take-over (settings toggle on) or hand-off (toggle off). */
   async setWriter(on: boolean): Promise<void> {
@@ -450,8 +461,9 @@ export default class LoxoviPlugin extends Plugin {
   async recreate(id: string): Promise<{ summary: string; transcript: string } | undefined> {
     if (!this.canWrite()) return;
     try {
-      const client = new Client(this.config.origin, this.token());
-      const record = await client.content(id);
+      const secretID = this.config.secretID;
+      const record = await this.client().content(id);
+      if (this.config.secretID !== secretID) return; // Disconnected or reconnected meanwhile.
       if (!record?.ready) { new Notice(t('notice.transcriptSyncing'), 4000); return; }
       const settings = await this.syncSettings();
       await writeRecording(new VaultFiles(this.app), record, settings);
@@ -485,7 +497,7 @@ export default class LoxoviPlugin extends Plugin {
     // writes (0.5 upgrade: this device's old value, so no note changes).
     const resolved = noteLang(this.vaultNoteLang, this.config.noteLang, latestNoteLang(this.index), getLang());
     if (resolved.source !== 'vault') { this.vaultNoteLang = resolved.lang; await this.saveVault({ noteLang: resolved.lang }); }
-    return { folder: safeFolder(this.config.folder), timezone: resolveTimezone(this.config.timezone), origin: this.config.origin,
+    return { folder: safeFolder(this.config.folder), timezone: resolveTimezone(this.config.timezone), origin: this.config.origin, folderOrigin: this.folderOrigin,
       userID: this.config.connection!.user_id, device: this.config.device, lang: resolved.lang };
   }
 
@@ -501,7 +513,7 @@ export default class LoxoviPlugin extends Plugin {
       }
       const client = this.client();
       const current = await client.me();
-      if (current.user_id !== this.config.connection?.user_id || current.id !== this.config.connection.id) throw new APIError(401);
+      if (current.user_id !== this.config.connection?.user_id || current.id !== this.config.connection.id) throw new APIError(401); // Not the service's refusal: checked again later.
       if (!this.range) await this.saveRange(this.derivedRange());
       const range = this.range!;
       this.phase = { kind: 'syncing', done: 0 }; this.notify();
@@ -535,7 +547,9 @@ export default class LoxoviPlugin extends Plugin {
       this.phase = more ? this.phase : { kind: 'idle' };
       if (conflicts) new Notice(t('notice.conflict'), 6000);
     } catch (error) {
-      if (error instanceof APIError && [401, 403].includes(error.status)) {
+      // Only the service's own refusal needs a new connection. Any other 401/403 goes to the
+      // back-off below; each run starts with /me, so nothing is written until that passes.
+      if (error instanceof APIError && error.rejected) {
         retry = false; this.config = { ...this.config, invalid: true }; this.save(); this.phase = { kind: 'paused' };
         if (!this.invalidNoticeShown) {
           this.invalidNoticeShown = true;
@@ -673,7 +687,7 @@ export default class LoxoviPlugin extends Plugin {
   private reportError(error: unknown, manual: boolean): void {
     console.error('loxovi: sync failed', error);
     if (!manual) return;
-    if (error instanceof NetworkError || (error instanceof APIError && (error.status >= 500 || error.status === 429))) new Notice(t('notice.syncFailed'), 6000);
+    if (error instanceof NetworkError || (error instanceof APIError && (error.status >= 500 || [401, 403, 429].includes(error.status) && !error.rejected))) new Notice(t('notice.syncFailed'), 6000);
     else new Notice(t('notice.error', { message: errorText(error) }), 6000);
   }
 

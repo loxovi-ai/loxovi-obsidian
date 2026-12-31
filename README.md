@@ -208,7 +208,11 @@ notes.
 
 - **Sync now** retries straight away.
 - Network errors retry after 30 s, doubling each time up to 5 minutes.
-- A 401 or 403 pauses sync until you reconnect.
+- When loxovi says the connection has expired, was revoked or isn't allowed,
+  sync pauses until you reconnect. Reconnect the same account on the same device
+  without disconnecting first, and sync continues where it stopped. Any other
+  401 or 403 (a proxy or sign-in page, for example) is retried like a network
+  error.
 - **Re-export all recordings** (writer device only) rewrites every note in the
   sync range with the current folder, timezone and note language. Unedited notes
   are rewritten in place, keeping ticks and your own notes. For notes you edited,
