@@ -23,16 +23,18 @@ Each version's section is used as its GitHub release notes.
   expect it; the plugin itself no longer connects to that address.
 - When a proxy, firewall or sign-in page blocks access, sync now waits, tries
   again and goes on by itself. Only when loxovi itself says that the connection
-  has expired, was revoked or isn't allowed do you need to reconnect.
-- If the server doesn't confirm that a cloud connection was revoked (when you
+  has expired, was disconnected or isn't allowed do you need to reconnect.
+- If the server doesn't confirm that a cloud connection has ended (when you
   disconnect, connect again, or a sign-in doesn't finish), the plugin now says
-  so. Check **Connected apps** in the loxovi app and revoke it if it is still
-  there.
+  so. Check **Connected apps** in the loxovi app and tap **Disconnect** if it is
+  still there.
 - Closing the connect dialog, or switching to the QR code, now cancels an email
   sign-in that is still running. Your current connection and sync progress are
   kept.
 - Fixed: connecting again while a slow **Disconnect** was still finishing could
   remove the new connection and its sync progress.
+- Fixed: the notice that the connection is no longer valid stayed on screen
+  after you reconnected or disconnected in settings or the panel.
 - Settings and README now explain which language summaries are written in: the
   **Summary language** set in the loxovi app, or the recording's language if it
   was never set. Summaries themselves have not changed.
@@ -51,11 +53,12 @@ Each version's section is used as its GitHub release notes.
 - 扫码连接的方法不变，继续用 loxovi App 扫。二维码里仍带着以前的地址，因为现有版本的 App
   需要它；插件自己不再连接那个地址。
 - 访问被代理、防火墙或网络登录页挡住时，同步现在会等一会儿再试，恢复后自动继续。只有 loxovi
-  明确答复连接已过期、被撤销或没有权限时，才需要重新连接。
-- 断开连接、重新连接或登录没有完成时，如果服务器没有确认云端连接已撤销，插件现在会提示你。
-  请到 loxovi App 的**已连接的应用**里检查，还在的话请撤销。
+  明确答复连接已过期、被断开或没有权限时，才需要重新连接。
+- 断开连接、重新连接或登录没有完成时，如果服务器没有确认云端连接已断开，插件现在会提示你。
+  请到 loxovi App 的**已连接的应用**里检查，还在的话请点**断开连接**。
 - 邮箱登录还没完成时关掉连接窗口，或切换到扫码，现在会取消这次登录，原来的连接和同步进度保留。
 - 修复：**断开**还没处理完时又重新连接，新的连接和同步进度可能被清掉。
+- 修复：在设置页或面板里重新连接或断开后，“连接已失效”的提示仍留在屏幕上。
 - 设置页和 README 说明了总结用什么语言写：按 loxovi App 里**总结语言**的设置；没设置过时，
   按录音的语言。总结本身没有变化。
 

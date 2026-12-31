@@ -102,6 +102,8 @@ export default class LoxoviPlugin extends Plugin {
   private failures = 0;
   private unloaded = false;
   private invalidNoticeShown = false;
+  /** The "no longer valid" notice; it stays until the user reconnects or disconnects, wherever they do it. */
+  private invalidNotice?: Notice;
   private indexTimer?: number;
   private listeners = new Set<() => void>();
   settingsTab?: LoxoviSettings;
@@ -231,7 +233,7 @@ export default class LoxoviPlugin extends Plugin {
   }
 
   onunload(): void {
-    this.unloaded = true; this.clearTimer(); this.listeners.clear();
+    this.unloaded = true; this.clearTimer(); this.listeners.clear(); this.hideInvalidNotice();
     this.rangeModal?.dismiss();
     if (this.indexTimer !== undefined) window.clearTimeout(this.indexTimer);
     if (this.engine) this.engine.cancelled = true;
@@ -380,7 +382,7 @@ export default class LoxoviPlugin extends Plugin {
         ...(decision.writer ? this.becomeWriter(now) : { writer: false }) };
       this.setQueue(null);
     }
-    this.save(); this.failures = 0; this.invalidNoticeShown = false; this.phase = { kind: 'idle' };
+    this.save(); this.failures = 0; this.hideInvalidNotice(); this.phase = { kind: 'idle' };
     this.notify();
     if (this.config.askRange) this.openRange('connect');
     void this.syncNow();
@@ -401,10 +403,12 @@ export default class LoxoviPlugin extends Plugin {
     this.rangeModal?.dismiss();
     this.app.secretStorage.setSecret(secretID, '');
     this.config = { ...this.config, secretID: '', connection: undefined, state: freshState(), writer: false, invalid: false, job: undefined, askRange: false, older: undefined };
-    this.setQueue(null);
+    this.setQueue(null); this.hideInvalidNotice();
     this.save(); this.phase = { kind: 'idle' }; this.notify();
     if (token && !await ended(client.revoke())) new Notice(t('notice.disconnectedNotRevoked'), 15_000);
   }
+
+  private hideInvalidNotice(): void { this.invalidNotice?.hide(); this.invalidNotice = undefined; this.invalidNoticeShown = false; }
 
   /** A sign-in that didn't finish may have left a new connection in the cloud. Shown even when the dialog is closed. */
   signInUnconfirmed(): void { new Notice(t('notice.signInNotRevoked'), 15_000); }
@@ -553,7 +557,7 @@ export default class LoxoviPlugin extends Plugin {
         retry = false; this.config = { ...this.config, invalid: true }; this.save(); this.phase = { kind: 'paused' };
         if (!this.invalidNoticeShown) {
           this.invalidNoticeShown = true;
-          const notice = new Notice(createFragment(f => {
+          const notice = this.invalidNotice = new Notice(createFragment(f => {
             f.appendText(t('notice.invalid') + ' ');
             const button = f.createEl('button', { text: t('notice.reconnect'), cls: 'loxovi-notice-button' });
             button.addEventListener('click', () => { notice.hide(); this.openConnection(); });

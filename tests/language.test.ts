@@ -205,7 +205,7 @@ test('errors: 12 bilingual messages instead of English-only ones', () => {
   const before = getLang();
   try {
     setLang('zh');
-    assert.equal(errorText(new APIError(401, 'invalid, expired or revoked integration token')), '连接已过期或被撤销。');
+    assert.equal(errorText(new APIError(401, 'invalid, expired or revoked integration token')), '连接已过期或被断开。');
     assert.equal(errorText(new APIError(403, 'connection does not allow this content mode')), '这个连接没有读取录音的权限。');
     // Not the service's own words (a proxy, a sign-in page): says nothing about the connection.
     assert.equal(errorText(new APIError(401)), 'loxovi 返回出错（401），请稍后再试。');

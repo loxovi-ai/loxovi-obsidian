@@ -31,7 +31,7 @@ const saved = (changes: Record<string, unknown> = {}) => ({
 async function start(t: TestContext, config: Record<string, unknown>, answer: (request: Request, token: string) => Promise<Answer | void> | Answer | void) {
   t.mock.method(console, 'error', () => {});
   (globalThis as { createFragment?: unknown }).createFragment = () => 'invalid'; // The notice with a "Reconnect" button.
-  const requests: string[] = [], notices: string[] = [], files = new Map<string, string>();
+  const requests: string[] = [], notices: string[] = [], shown = new Set<string>(), files = new Map<string, string>();
   const storage = new Map<string, unknown>([['loxovi-v1', config], ['loxovi-queue-v1', queue]]), secrets = new Map([['loxovi-secret', TOKEN]]);
   const el = { addClass() {}, setAttribute() {} };
   class Base {
@@ -43,7 +43,7 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
     registerDomEvent() {} registerMarkdownPostProcessor() {} register() {}
   }
   class Modal { open() {} close() {} }
-  class Notice { constructor(text: string) { notices.push(text); } hide() {} }
+  class Notice { constructor(private text: string) { notices.push(text); shown.add(text); } hide() { shown.delete(this.text); } }
   const known: Record<string, unknown> = {
     Plugin: Base, Modal, Notice, Platform: { isMobile: true }, getLanguage: () => 'en', requireApiVersion: () => true,
     requestUrl: async (request: Request) => {
@@ -75,7 +75,7 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
   await plugin.onload();
   plugin.settingsTab = undefined;
   const state = () => structuredClone({ storage: [...storage], secrets: [...secrets] });
-  return { plugin, requests, notices, files, secrets, state, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
+  return { plugin, requests, notices, shown, files, secrets, state, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
 }
 
 const LATE: [string, Answer | 'offline', number][] = [
@@ -159,6 +159,29 @@ test('only the service\'s own refusal stops syncing until you reconnect', async 
     assert.deepEqual([p.plugin.phase.kind, p.notices.length], ['paused', 1]);
     await p.plugin.syncNow();
     assert.equal(p.requests.length, 1, 'no more requests');
+  }
+});
+
+test('the "no longer valid" notice goes away after reconnecting or disconnecting anywhere, and can come back', async t => {
+  for (const leave of ['reconnect', 'disconnect', 'unload']) {
+    let refused = true;
+    const p = await start(t, saved(), request => refused && request.url.endsWith('/me') ? GONE : undefined);
+    await p.plugin.syncNow();
+    assert.deepEqual([...p.shown], ['invalid'], leave);
+    if (leave === 'reconnect') {
+      await assert.rejects(p.plugin.connect(FRESH, NEW));
+      assert.deepEqual([...p.shown], ['invalid'], 'a failed sign-in leaves it');
+    }
+    refused = false;
+    if (leave === 'reconnect') await p.plugin.connect(FRESH, NEW);
+    else if (leave === 'disconnect') await p.plugin.disconnect();
+    else p.plugin.onunload();
+    await flush();
+    assert.deepEqual([...p.shown], [], leave);
+    if (leave !== 'reconnect') continue;
+    refused = true;
+    await p.plugin.syncNow();
+    assert.deepEqual([...p.shown], ['invalid'], 'refused again later');
   }
 });
 

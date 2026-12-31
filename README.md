@@ -18,7 +18,7 @@ and catches up on the next launch.
   - sign in (QR code pairing with the loxovi app, or email and password),
   - list your recordings and download each one's title, summary, action items
     and transcript,
-  - revoke the connection when you choose **Disconnect**.
+  - end the connection when you choose **Disconnect**.
 
   The QR code is drawn on your device; no other service is contacted.
 - **What is synced, and where it is stored.** Data only flows **from** your
@@ -34,7 +34,9 @@ and catches up on the next launch.
     vault's device-local storage under `loxovi-v1`. The sync range and note
     language are in the plugin's `data.json`.
   - When you connect, the server records the connection with a name such as
-    "Obsidian · Mac" so you can see and revoke it in the loxovi app.
+    "Obsidian · Mac" so you can see and disconnect it in the loxovi
+    app. The Android app can't disconnect it yet; write to hello@loxovi.ai
+    instead.
 - **What it reads in your vault.** To find its own notes, the plugin goes
   through the vault's Markdown file list and reads each file's frontmatter
   from Obsidian's metadata cache, keeping only notes that carry a
@@ -208,7 +210,7 @@ notes.
 
 - **Sync now** retries straight away.
 - Network errors retry after 30 s, doubling each time up to 5 minutes.
-- When loxovi says the connection has expired, was revoked or isn't allowed,
+- When loxovi says the connection has expired, was disconnected or isn't allowed,
   sync pauses until you reconnect. Reconnect the same account on the same device
   without disconnecting first, and sync continues where it stopped. Any other
   401 or 403 (a proxy or sign-in page, for example) is retried like a network
@@ -217,7 +219,7 @@ notes.
   sync range with the current folder, timezone and note language. Unedited notes
   are rewritten in place, keeping ticks and your own notes. For notes you edited,
   the new version goes to `_conflicts/`.
-- **Disconnect** revokes the connection and keeps all notes.
+- **Disconnect** ends the connection, in the cloud too, and keeps all notes.
 
 ## Development
 
