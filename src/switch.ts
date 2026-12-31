@@ -75,6 +75,7 @@ export class Switcher {
 
   /** Keep a header button on every loxovi note and try to show the title in the tab. */
   refreshViews(): void {
+    if (this.plugin.unloaded) return;
     for (const leaf of this.plugin.app.workspace.getLeavesOfType('markdown')) {
       const view = leaf.view as PrivateView;
       const note = this.plugin.noteOf(view.file);
@@ -150,11 +151,11 @@ export class Switcher {
   private missing(id: string, kind: Kind): void {
     const entry = this.plugin.index.get(id);
     if (kind === 'transcript') {
-      if (entry && !entry.hasTranscript) { new Notice(t('notice.noTranscript'), 4000); return; }
-      if (this.plugin.pending.has(id)) { new Notice(t('notice.transcriptSyncing'), 4000); return; }
-    } else if (this.plugin.pending.has(id)) { new Notice(t('notice.transcriptSyncing'), 4000); return; }
+      if (entry && !entry.hasTranscript) { this.plugin.toast(t('notice.noTranscript'), 4000); return; }
+      if (this.plugin.pending.has(id)) { this.plugin.toast(t('notice.transcriptSyncing'), 4000); return; }
+    } else if (this.plugin.pending.has(id)) { this.plugin.toast(t('notice.transcriptSyncing'), 4000); return; }
     const message = t(kind === 'transcript' ? 'notice.noteMissing' : 'notice.summaryMissing');
-    if (!this.plugin.canWrite()) { new Notice(message, 8000); return; }
+    if (!this.plugin.canWrite()) { this.plugin.toast(message, 8000); return; }
     const notice = new Notice(createFragment(f => {
       f.appendText(message + ' ');
       const button = f.createEl('button', { text: t('notice.recreate'), cls: 'loxovi-notice-button' });

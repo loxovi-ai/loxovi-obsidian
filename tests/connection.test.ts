@@ -6,7 +6,7 @@ import { build } from 'esbuild';
 // The real plugin class with a stand-in for Obsidian and a scripted server:
 // what a late or unexplained answer may do to the connection on this device.
 const OLD = 'https://api.claw-chip.com', NEW = 'https://api.loxovi.ai';
-const TOKEN = 'cci_' + 'c'.repeat(64), FRESH = 'cci_' + 'd'.repeat(64);
+const TOKEN = 'cci_' + 'c'.repeat(64), FRESH = 'cci_' + 'd'.repeat(64), OTHER = 'cci_' + 'e'.repeat(64);
 const GONE = { status: 401, body: '{"error":"invalid, expired or revoked integration token"}' };
 const SCOPE = { status: 403, body: '{"error":"connection does not allow this content mode"}' };
 type Answer = { status: number; body?: string };
@@ -14,6 +14,7 @@ type Request = { url: string; method: string; headers?: Record<string, string> }
 type Plugin = {
   onload(): Promise<void>; onunload(): void; syncNow(manual?: boolean): Promise<void>; disconnect(): Promise<void>;
   connect(token: string, origin: string, active?: () => boolean): Promise<void>; startRange(range: unknown, count?: number): Promise<void>;
+  recreate(id: string): Promise<unknown>; reexport(): Promise<void>; setWriter(on: boolean): Promise<void>; signInUnconfirmed(): void;
   config: { origin: string; invalid: boolean; secretID: string; state: { cursor: string } }; phase: { kind: string; retryAt?: number }; settingsTab?: unknown;
 };
 
@@ -28,22 +29,38 @@ const saved = (changes: Record<string, unknown> = {}) => ({
   writer: true, writerSince: 5, seen: [], invalid: false, panelShown: true, askRange: false, ...changes,
 });
 
-async function start(t: TestContext, config: Record<string, unknown>, answer: (request: Request, token: string) => Promise<Answer | void> | Answer | void) {
+async function start(t: TestContext, config: Record<string, unknown>, answer: (request: Request, token: string) => Promise<Answer | void> | Answer | void,
+  after?: { storage: Map<string, unknown>; secrets: Map<string, string> }, jobQueue: unknown = queue) {
   t.mock.method(console, 'error', () => {});
-  (globalThis as { createFragment?: unknown }).createFragment = () => 'invalid'; // The notice with a "Reconnect" button.
-  const requests: string[] = [], notices: string[] = [], shown = new Set<string>(), files = new Map<string, string>();
-  const storage = new Map<string, unknown>([['loxovi-v1', config], ['loxovi-queue-v1', queue]]), secrets = new Map([['loxovi-secret', TOKEN]]);
+  // The notice with a "Reconnect" button: keeps the button's own click handler.
+  type Click = (event: { stopPropagation(): void }) => void;
+  class Fragment { click?: Click; appendText() {} createEl() { return { addEventListener: (_: string, click: Click) => { this.click = click; } }; } }
+  (globalThis as { createFragment?: unknown }).createFragment = (fill: (f: Fragment) => void) => { const f = new Fragment(); fill(f); return f; };
+  const requests: string[] = [], notices: string[] = [], shown = new Set<Notice>(), modals: Modal[] = [], files = new Map<string, string>();
+  // `after`: a new copy of the plugin on the same device storage.
+  const storage = after?.storage ?? new Map<string, unknown>([['loxovi-v1', config], ['loxovi-queue-v1', jobQueue]]), secrets = after?.secrets ?? new Map([['loxovi-secret', TOKEN]]);
+  let saves = 0, onFolder = () => {};
   const el = { addClass() {}, setAttribute() {} };
   class Base {
     constructor(public app: unknown, public manifest: unknown) {}
     async loadData() { return { range: { preset: 'all', from: null, chosenAt: 1 }, noteLang: 'zh' }; }
-    async saveData() {}
+    async saveData() { saves++; }
     addRibbonIcon() { return el; }
     registerView() {} addCommand() {} removeCommand() {} addSettingTab() {} registerEvent() {} registerInterval(id: number) { clearInterval(id); }
     registerDomEvent() {} registerMarkdownPostProcessor() {} register() {}
   }
-  class Modal { open() {} close() {} }
-  class Notice { constructor(private text: string) { notices.push(text); shown.add(text); } hide() { shown.delete(this.text); } }
+  class Modal {
+    contentEl = { empty() {} };
+    open() { modals.push(this); }
+    close() { modals.splice(modals.indexOf(this), 1); this.onClose(); }
+    onClose() {}
+  }
+  class Notice {
+    constructor(private content: string | Fragment) { notices.push(typeof content === 'string' ? content : 'invalid'); shown.add(this); }
+    hide() { shown.delete(this); }
+    /** Clicks the button; like in Obsidian, a click that reaches the notice closes it. */
+    press() { let stopped = false; (this.content as Fragment).click!({ stopPropagation: () => { stopped = true; } }); if (!stopped) this.hide(); }
+  }
   const known: Record<string, unknown> = {
     Plugin: Base, Modal, Notice, Platform: { isMobile: true }, getLanguage: () => 'en', requireApiVersion: () => true,
     requestUrl: async (request: Request) => {
@@ -63,7 +80,7 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
     loadLocalStorage: (key: string) => structuredClone(storage.get(key) ?? null),
     saveLocalStorage: (key: string, value: unknown) => { storage.set(key, structuredClone(value)); },
     secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null, setSecret: (id: string, value: string) => { secrets.set(id, value); } },
-    vault: { on() {}, getMarkdownFiles: () => [], getAbstractFileByPath: () => null, createFolder: async () => {}, create: async (path: string, body: string) => { files.set(path, body); } },
+    vault: { on() {}, getMarkdownFiles: () => [], getAbstractFileByPath: () => null, createFolder: async () => { onFolder(); }, create: async (path: string, body: string) => { files.set(path, body); } },
     metadataCache: { on() {}, getFileCache: () => null },
     workspace: { on() {}, onLayoutReady() {}, getLeavesOfType: () => [], getActiveViewOfType: () => null, iterateAllLeaves() {} },
   };
@@ -75,7 +92,7 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
   await plugin.onload();
   plugin.settingsTab = undefined;
   const state = () => structuredClone({ storage: [...storage], secrets: [...secrets] });
-  return { plugin, requests, notices, shown, files, secrets, state, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
+  return { plugin, requests, notices, shown, modals, files, storage, secrets, state, saves: () => saves, onFolder: (f: () => void) => { onFolder = f; }, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
 }
 
 const LATE: [string, Answer | 'offline', number][] = [
@@ -162,27 +179,142 @@ test('only the service\'s own refusal stops syncing until you reconnect', async 
   }
 });
 
-test('the "no longer valid" notice goes away after reconnecting or disconnecting anywhere, and can come back', async t => {
-  for (const leave of ['reconnect', 'disconnect', 'unload']) {
-    let refused = true;
-    const p = await start(t, saved(), request => refused && request.url.endsWith('/me') ? GONE : undefined);
-    await p.plugin.syncNow();
-    assert.deepEqual([...p.shown], ['invalid'], leave);
-    if (leave === 'reconnect') {
-      await assert.rejects(p.plugin.connect(FRESH, NEW));
-      assert.deepEqual([...p.shown], ['invalid'], 'a failed sign-in leaves it');
-    }
-    refused = false;
-    if (leave === 'reconnect') await p.plugin.connect(FRESH, NEW);
-    else if (leave === 'disconnect') await p.plugin.disconnect();
-    else p.plugin.onunload();
-    await flush();
-    assert.deepEqual([...p.shown], [], leave);
-    if (leave !== 'reconnect') continue;
-    refused = true;
-    await p.plugin.syncNow();
-    assert.deepEqual([...p.shown], ['invalid'], 'refused again later');
+test('the "no longer valid" notice: its button only opens the sign-in; it goes away once signing in worked, on Disconnect and on unload', async t => {
+  let refused = true;
+  const p = await start(t, saved(), request => refused && request.url.endsWith('/me') ? GONE : undefined);
+  await p.plugin.syncNow();
+  const [notice] = p.shown;
+  const only = (message: string) => assert.deepEqual([...p.shown], [notice], message);
+  assert.equal(p.shown.size, 1);
+  notice.press();
+  only('opening the sign-in keeps it');
+  notice.press();
+  assert.equal(p.modals.length, 1, 'one dialog');
+  await assert.rejects(p.plugin.connect(FRESH, NEW)); await flush();
+  only('a failed sign-in keeps it');
+  p.modals[0].close(); await flush();
+  assert.equal(p.modals.length, 0);
+  only('cancelling keeps it');
+
+  notice.press();
+  assert.equal(p.modals.length, 1, 'opens again after cancelling');
+  refused = false;
+  await p.plugin.connect(FRESH, NEW); p.modals[0].close(); await flush();
+  assert.equal(p.shown.size, 0, 'signed in');
+  assert.equal(p.notices.length, 1);
+
+  refused = true;
+  await p.plugin.syncNow(); await p.plugin.syncNow();
+  assert.deepEqual([p.shown.size, p.notices.length], [1, 2], 'refused again later: one new notice');
+  refused = false;
+  await p.plugin.disconnect();
+  assert.equal(p.shown.size, 0, 'disconnected');
+
+  const q = await start(t, saved(), () => GONE);
+  await q.plugin.syncNow();
+  [...q.shown][0].press();
+  assert.deepEqual([q.shown.size, q.modals.length], [1, 1]);
+  q.plugin.onunload();
+  assert.deepEqual([q.shown.size, q.modals.length], [0, 0], 'unloaded');
+});
+
+// Every place where the plugin waits for an answer, and what it was doing.
+type Rig = Awaited<ReturnType<typeof start>>;
+const UPSERT = '{"changes":[{"cursor":"43","recording_id":"rec_1","revision":"7","kind":"upsert"}],"next_cursor":"43","has_more":false}';
+const CONTENT = '/recordings/rec_1';
+const sync = (p: Rig) => p.plugin.syncNow();
+const WAITING: [string, string, Record<string, unknown>, (p: Rig) => Promise<unknown>][] = [
+  ['/me', '/v1/me', {}, sync],
+  ['change feed', '/changes', {}, sync],
+  ['download', CONTENT, {}, sync],
+  ['retry queue', CONTENT, { state: { cursor: '42', retry: ['rec_1'] } }, sync],
+  ['history list', '/recordings?', { job: { ...job, queued: false, paused: false } }, sync],
+  ['history download', CONTENT, { job: { ...job, paused: false } }, sync],
+  ['first sync', '/changes', { state: { cursor: '0' } }, sync],
+  ['manual sync', '/v1/me', {}, p => p.plugin.syncNow(true)],
+  ['recreate', CONTENT, {}, p => p.plugin.recreate('rec_1')],
+  ['sign-in check', '/v1/me', {}, p => p.plugin.connect(OTHER, NEW)],
+  ['disconnect during a sync', '/v1/me', {}, p => { const running = p.plugin.syncNow(); return Promise.all([running, p.plugin.disconnect()]); }],
+  ['re-export during a sync', '/v1/me', {}, p => { const running = p.plugin.syncNow(); return Promise.all([running, p.plugin.reexport()]); }],
+  ['writer off during a sync', '/v1/me', {}, p => { const running = p.plugin.syncNow(); return Promise.all([running, p.plugin.setWriter(false)]); }],
+];
+test('after a reload, a late answer to the old copy changes nothing: the new connection and its progress stay', async t => {
+  for (const [name, where, config, act] of WAITING) for (const late of [GONE, SCOPE, { status: 503 }, undefined]) {
+    const label = `${name}, ${late?.status ?? 'success'}`;
+    let release = () => {}, held = 0;
+    const old = await start(t, saved(config), async request => {
+      if (request.url.includes(where)) { held++; await new Promise<void>(resolve => { const before = release; release = () => { before(); resolve(); }; }); if (late) return late; }
+      if (request.url.includes('cursor=42') && ['change feed', 'download'].includes(name)) return { status: 200, body: UPSERT };
+    }, undefined, name === 'history download' ? [{ id: 'rec_1', created: 1 }] : queue);
+    const waiting = act(old).catch(() => {}); await flush();
+    assert.equal(held, 1, `${label}: waiting`);
+    old.plugin.onunload();
+
+    const now = await start(t, {}, request => request.url.includes('cursor=42') ? { status: 200, body: '{"changes":[{"cursor":"50","recording_id":"x","revision":"1","kind":"deleted"}],"next_cursor":"50","has_more":false}' } : undefined, old);
+    await now.plugin.connect(FRESH, NEW);
+    await now.plugin.startRange({ preset: 'all', from: null, chosenAt: 2 }, 0); await flush();
+    await now.plugin.syncNow(); await new Promise(resolve => setTimeout(resolve, 5)); await flush(); // Its own follow-up runs are over.
+    assert.equal(now.config().state.cursor, '50', label);
+    const before = now.state(), requests = old.requests.length;
+
+    release(); await waiting; await flush();
+    assert.deepEqual(now.state(), before, label);
+    assert.equal(now.secrets.get(now.config().secretID), FRESH, label);
+    assert.deepEqual([now.config().invalid, now.config().connection.id], [false, 'c2'], label);
+    assert.deepEqual([old.notices.length, old.files.size, old.saves()], [0, 0, 0], label);
+    assert.equal(old.requests.length, requests, `${label}: no further requests`);
+    now.plugin.onunload();
   }
+});
+
+test('after a reload with the same connection, a sign-in or Disconnect left over in the old copy does not take it away', async t => {
+  const left: [string, (p: Rig) => Promise<unknown>][] = [['disconnect', p => p.plugin.disconnect()], ['connect', p => p.plugin.connect(OTHER, NEW)], ['sync', async () => {}]];
+  for (const [name, act] of left) for (const late of [GONE, SCOPE, undefined]) {
+    let release = () => {};
+    const old = await start(t, saved(), async (request, token) => { if (token === TOKEN && request.url.endsWith('/me')) { await new Promise<void>(resolve => { release = resolve; }); return late; } });
+    const waiting = Promise.all([old.plugin.syncNow(), act(old).catch(() => {})]); await flush(); // Waits for the running sync to stop.
+    old.plugin.onunload();
+    const now = await start(t, {}, () => {}, old);
+    await now.plugin.syncNow(); await flush();
+    const before = now.state(), requests = old.requests.length;
+    release(); await waiting; await flush();
+    assert.deepEqual(now.state(), before, name);
+    assert.deepEqual([now.secrets.get('loxovi-secret'), now.config().secretID, now.config().state.cursor, now.config().invalid], [TOKEN, 'loxovi-secret', '42', false], name);
+    assert.deepEqual([old.notices.length, old.requests.length], [0, requests], name);
+    await now.plugin.syncNow();
+    assert.equal(now.plugin.phase.kind, 'idle', name);
+    now.plugin.onunload();
+  }
+});
+
+test('after a reload, late revocation results and timers of the old copy stay silent', async t => {
+  for (const act of [(p: Rig) => p.plugin.disconnect(), (p: Rig) => p.plugin.connect(FRESH, NEW)]) {
+    let release = () => {};
+    const old = await start(t, saved(), async request => { if (request.method === 'DELETE') { await new Promise<void>(resolve => { release = resolve; }); return { status: 503 }; } });
+    const waiting = act(old); await flush();
+    old.plugin.onunload();
+    const before = old.state();
+    release(); await waiting; await flush();
+    old.plugin.signInUnconfirmed(); // An unfinished sign-in reporting back.
+    assert.deepEqual([old.notices.length, old.state()], [0, before]);
+  }
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const answer of [undefined, { status: 503 }]) {
+    const old = await start(t, saved(), () => answer);
+    void old.plugin.syncNow(); await flush();
+    old.plugin.onunload();
+    const before = old.state(), requests = old.requests.length;
+    t.mock.timers.tick(600_000); await flush();
+    assert.deepEqual([old.requests.length, old.state()], [requests, before]);
+  }
+});
+
+test('unloading between two steps of writing a note stops before the next one', async t => {
+  const p = await start(t, saved({ state: { cursor: '42', retry: ['rec_1'] } }), () => {});
+  p.onFolder(() => p.plugin.onunload());
+  const before = p.state();
+  await p.plugin.syncNow();
+  assert.deepEqual([p.files.size, p.notices.length, p.state()], [0, 0, before]);
 });
 
 test('an unexplained 401/403 pauses writing, is checked again by itself, and sync goes on from the same place', async t => {

@@ -227,7 +227,7 @@ test('every key has both languages and no English-only text is left in Chinese',
   assert(keys.length > 230, String(keys.length));
   const allowedLatin = /^(loxovi|Obsidian|App|cci_|_conflicts|HTTPS|Beijing|Mac|English|\{\w+\}|[\s\d…·→“”"/:：，。、（）()\-—_.?]+)$/;
   for (const key of keys) {
-    const zh = t(key as never, {}, 'zh').replace(/\{\w+\}/g, '');
+    const zh = t(key as never, {}, 'zh').replace(/\{\w+\}/g, '').replace('hello@loxovi.ai', '');
     assert(zh, key);
     // Chinese copy may name the brand, Obsidian, App, placeholders and a few proper nouns, nothing else in Latin script.
     for (const word of zh.match(/[A-Za-z_][A-Za-z_]*/g) ?? []) assert(allowedLatin.test(word) || word === 'Inbox' || word === 'cci', `${key}: ${word}`);

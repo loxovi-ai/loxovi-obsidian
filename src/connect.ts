@@ -28,7 +28,7 @@ export class ConnectModal extends Modal {
   /** The email or token sign-in in progress; dropped when its view goes away, which cancels it. */
   private attempt?: object;
 
-  constructor(app: App, private plugin: LoxoviPlugin) {
+  constructor(app: App, private plugin: LoxoviPlugin, private closed: () => void) {
     super(app);
     this.view = Platform.isMobile ? 'email' : 'qr';
   }
@@ -39,7 +39,7 @@ export class ConnectModal extends Modal {
     this.show(this.view);
   }
 
-  onClose(): void { this.stopSignIn(); this.contentEl.empty(); }
+  onClose(): void { this.stopSignIn(); this.contentEl.empty(); this.closed(); }
 
   private stopSignIn(): void { this.session?.stop(); this.session = undefined; this.attempt = undefined; }
 

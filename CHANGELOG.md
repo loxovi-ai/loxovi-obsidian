@@ -35,6 +35,8 @@ Each version's section is used as its GitHub release notes.
   remove the new connection and its sync progress.
 - Fixed: the notice that the connection is no longer valid stayed on screen
   after you reconnected or disconnected in settings or the panel.
+- Fixed: after the plugin was updated, or turned off and on, the old copy could
+  still act on a late answer and undo a new connection or its sync progress.
 - Settings and README now explain which language summaries are written in: the
   **Summary language** set in the loxovi app, or the recording's language if it
   was never set. Summaries themselves have not changed.
@@ -59,6 +61,7 @@ Each version's section is used as its GitHub release notes.
 - 邮箱登录还没完成时关掉连接窗口，或切换到扫码，现在会取消这次登录，原来的连接和同步进度保留。
 - 修复：**断开**还没处理完时又重新连接，新的连接和同步进度可能被清掉。
 - 修复：在设置页或面板里重新连接或断开后，“连接已失效”的提示仍留在屏幕上。
+- 修复：更新插件或关掉再打开后，旧的插件收到迟到的回答时，可能把新的连接或同步进度改回去。
 - 设置页和 README 说明了总结用什么语言写：按 loxovi App 里**总结语言**的设置；没设置过时，
   按录音的语言。总结本身没有变化。
 

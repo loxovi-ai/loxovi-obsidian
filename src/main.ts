@@ -62,7 +62,9 @@ function platform(): DevicePlatform {
 }
 
 class VaultFiles implements Files {
-  constructor(private app: App) {}
+  /** `gone`: the plugin was unloaded. Nothing is written after that; a newer copy may be at work. */
+  constructor(private app: App, private gone: () => boolean) {}
+  private check(): void { if (this.gone()) throw new Error('unloaded'); }
   async read(path: string): Promise<string | null> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!file) return null;
@@ -74,15 +76,19 @@ class VaultFiles implements Files {
     for (const part of parts) {
       folder = folder ? `${folder}/${part}` : part;
       const found = this.app.vault.getAbstractFileByPath(folder);
+      this.check();
       if (!found) await this.app.vault.createFolder(folder);
       else if (!(found instanceof TFolder)) throw new UserError('error.fileInTheWay', { folder }, `A file occupies the destination folder: ${folder}`);
     }
+    this.check();
     await this.app.vault.create(path, body);
   }
   async replace(path: string, before: string, after: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) throw new UserError('error.noteMoved', {}, 'Note moved during sync. Retry to recover.');
+    this.check();
     await this.app.vault.process(file, current => {
+      this.check();
       if (current !== before) throw new UserError('error.noteChanged', {}, 'Note changed during sync. Retry will preserve your edit.');
       return after;
     });
@@ -100,7 +106,14 @@ export default class LoxoviPlugin extends Plugin {
   private engine?: SyncEngine;
   private task?: Promise<void>;
   private failures = 0;
-  private unloaded = false;
+  /**
+   * Set first thing in onunload. Obsidian may start a new copy of the plugin
+   * (update, off and on) while this one still waits for answers. From here on
+   * this copy saves nothing, writes no note and shows no notice: save, saveVault,
+   * setQueue, VaultFiles and toast check it. Ending its own unfinished sign-in in
+   * the cloud is still allowed.
+   */
+  unloaded = false;
   private invalidNoticeShown = false;
   /** The "no longer valid" notice; it stays until the user reconnects or disconnects, wherever they do it. */
   private invalidNotice?: Notice;
@@ -131,6 +144,7 @@ export default class LoxoviPlugin extends Plugin {
     this.config.origin = requestOrigin(this.config.origin);
     setLang(this.interfaceLang());
     await this.loadVault();
+    if (this.unloaded) return;
     if (!this.config.device) { this.config.device = newDeviceId(platform()); this.config.myDevices = [this.config.device]; this.save(); }
     this.switcher = new Switcher(this);
     this.registerView(RECORDINGS_VIEW, leaf => new RecordingsView(leaf, this));
@@ -222,7 +236,9 @@ export default class LoxoviPlugin extends Plugin {
     this.vaultNoteLang = isLang(data?.noteLang) ? data.noteLang : undefined;
   }
   private async saveVault(patch: Partial<VaultData>): Promise<void> {
+    if (this.unloaded) return;
     const data = ((await this.loadData()) as VaultData | null) ?? {};
+    if (this.unloaded) return;
     await this.saveData({ ...data, ...patch });
   }
   /** data.json changed on another device (Obsidian Sync etc.). */
@@ -234,7 +250,7 @@ export default class LoxoviPlugin extends Plugin {
 
   onunload(): void {
     this.unloaded = true; this.clearTimer(); this.listeners.clear(); this.hideInvalidNotice();
-    this.rangeModal?.dismiss();
+    this.rangeModal?.dismiss(); this.connectModal?.close();
     if (this.indexTimer !== undefined) window.clearTimeout(this.indexTimer);
     if (this.engine) this.engine.cancelled = true;
     this.switcher.unload();
@@ -243,11 +259,12 @@ export default class LoxoviPlugin extends Plugin {
   // ---- shared state ----
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   notify(): void {
+    if (this.unloaded) return;
     this.renderStatus();
     for (const listener of this.listeners) try { listener(); } catch (error) { console.error('loxovi: listener failed', error); }
     this.settingsTab?.refresh();
   }
-  save(): void { this.app.saveLocalStorage(STORAGE, { ...this.config, origin: this.folderOrigin ?? savedOrigin(this.config.origin) }); }
+  save(): void { if (!this.unloaded) this.app.saveLocalStorage(STORAGE, { ...this.config, origin: this.folderOrigin ?? savedOrigin(this.config.origin) }); }
   async saveRange(range: Range): Promise<void> {
     this.range = range;
     if (this.listed) this.rememberList(this.listed);
@@ -271,7 +288,7 @@ export default class LoxoviPlugin extends Plugin {
     return n;
   }
   private queue(): QueueItem[] { return (this.app.loadLocalStorage(QUEUE) as QueueItem[] | null) ?? []; }
-  private setQueue(items: QueueItem[] | null): void { this.app.saveLocalStorage(QUEUE, items); }
+  private setQueue(items: QueueItem[] | null): void { if (!this.unloaded) this.app.saveLocalStorage(QUEUE, items); }
   private setJob(job: Job | undefined): void { this.config = { ...this.config, job }; this.save(); if (!job) this.setQueue(null); }
   /** Remember the list: known creation times and how many recordings lie before the range. */
   private listed?: Listed[];
@@ -286,7 +303,7 @@ export default class LoxoviPlugin extends Plugin {
   }
   client(): Client { return new Client(this.config.origin, this.token()); }
   get connected(): boolean { return !!this.config.connection && !!this.token(); }
-  canWrite(): boolean { return this.connected && this.config.writer && !this.config.invalid; }
+  canWrite(): boolean { return !this.unloaded && this.connected && this.config.writer && !this.config.invalid; }
   /** The progress card shows: first sync or adding older recordings, on the writer (§11). */
   historyCard(): boolean { return this.canWrite() && showsCard(this.config.job); }
   /** Display name of the device that writes the notes (never the random part). */
@@ -301,6 +318,7 @@ export default class LoxoviPlugin extends Plugin {
   private token(): string { return this.config.secretID ? this.app.secretStorage.getSecret(this.config.secretID) || '' : ''; }
 
   private scheduleIndex(): void {
+    if (this.unloaded) return;
     if (this.indexTimer !== undefined) window.clearTimeout(this.indexTimer);
     this.indexTimer = window.setTimeout(() => { this.indexTimer = undefined; this.rebuildIndex(); }, 150);
   }
@@ -341,7 +359,15 @@ export default class LoxoviPlugin extends Plugin {
       if (reveal) await workspace.revealLeaf(leaf);
     } catch (error) { console.error('loxovi: could not open the panel', error); }
   }
-  openConnection(): void { new ConnectModal(this.app, this).open(); }
+  /** At most one sign-in dialog; closed on unload, which cancels its sign-in. */
+  private connectModal?: ConnectModal;
+  openConnection(): void {
+    if (this.unloaded || this.connectModal) return;
+    const modal = this.connectModal = new ConnectModal(this.app, this, () => { if (this.connectModal === modal) this.connectModal = undefined; });
+    modal.open();
+  }
+  /** Every notice from here goes through this; an unloaded plugin stays silent. */
+  toast(content: string | DocumentFragment, duration: number): Notice | undefined { return this.unloaded ? undefined : new Notice(content, duration); }
   openSettings(): void {
     const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
     if (setting) { setting.open(); setting.openTabById(this.manifest.id); }
@@ -362,11 +388,12 @@ export default class LoxoviPlugin extends Plugin {
     if (connection.mode !== 'both') throw new UserError('connect.error.mode');
     if (!active() || this.unloaded) throw new Error('cancelled');
     await this.stop();
+    if (this.unloaded) throw new Error('cancelled');
     // Cancelled while the running sync was stopping: carry on with the connection we have.
     if (!active()) { void this.syncNow(); throw new Error('cancelled'); }
     const previous = this.connected ? new Client(this.config.origin, this.token()) : undefined;
     if (this.config.secretID) this.app.secretStorage.setSecret(this.config.secretID, '');
-    if (previous) void ended(previous.revoke()).then(ok => { if (!ok) new Notice(t('notice.previousNotRevoked'), 15_000); });
+    if (previous) void ended(previous.revoke()).then(ok => { if (!ok) this.toast(t('notice.previousNotRevoked'), 15_000); });
     const secretID = `loxovi-${crypto.randomUUID()}`;
     this.app.secretStorage.setSecret(secretID, token);
     this.rebuildIndex();
@@ -398,20 +425,20 @@ export default class LoxoviPlugin extends Plugin {
     if (!secretID) return;
     await this.stop();
     // Disconnected or replaced while the sync was stopping; whoever did that also revoked this connection.
-    if (this.config.secretID !== secretID) return;
+    if (this.unloaded || this.config.secretID !== secretID) return;
     const token = this.token(), client = this.client();
     this.rangeModal?.dismiss();
     this.app.secretStorage.setSecret(secretID, '');
     this.config = { ...this.config, secretID: '', connection: undefined, state: freshState(), writer: false, invalid: false, job: undefined, askRange: false, older: undefined };
     this.setQueue(null); this.hideInvalidNotice();
     this.save(); this.phase = { kind: 'idle' }; this.notify();
-    if (token && !await ended(client.revoke())) new Notice(t('notice.disconnectedNotRevoked'), 15_000);
+    if (token && !await ended(client.revoke())) this.toast(t('notice.disconnectedNotRevoked'), 15_000);
   }
 
   private hideInvalidNotice(): void { this.invalidNotice?.hide(); this.invalidNotice = undefined; this.invalidNoticeShown = false; }
 
   /** A sign-in that didn't finish may have left a new connection in the cloud. Shown even when the dialog is closed. */
-  signInUnconfirmed(): void { new Notice(t('notice.signInNotRevoked'), 15_000); }
+  signInUnconfirmed(): void { this.toast(t('notice.signInNotRevoked'), 15_000); }
 
   /** Manual take-over (settings toggle on) or hand-off (toggle off). */
   async setWriter(on: boolean): Promise<void> {
@@ -444,8 +471,8 @@ export default class LoxoviPlugin extends Plugin {
     const lang = this.noteLanguage();
     const before = await this.app.vault.read(file);
     const after = await restamp(before, this.config.device, t('note.myNotes', {}, lang));
-    if (!after) return;
-    await this.app.vault.process(file, current => current === before ? after : current);
+    if (!after || this.unloaded) return;
+    await this.app.vault.process(file, current => current === before && !this.unloaded ? after : current);
   }
 
   async configure(changes: Partial<Pick<LocalConfig, 'folder' | 'timezone'>>): Promise<void> {
@@ -467,10 +494,10 @@ export default class LoxoviPlugin extends Plugin {
     try {
       const secretID = this.config.secretID;
       const record = await this.client().content(id);
-      if (this.config.secretID !== secretID) return; // Disconnected or reconnected meanwhile.
-      if (!record?.ready) { new Notice(t('notice.transcriptSyncing'), 4000); return; }
+      if (this.unloaded || this.config.secretID !== secretID) return; // Disconnected or reconnected meanwhile.
+      if (!record?.ready) { this.toast(t('notice.transcriptSyncing'), 4000); return; }
       const settings = await this.syncSettings();
-      await writeRecording(new VaultFiles(this.app), record, settings);
+      await writeRecording(new VaultFiles(this.app, () => this.unloaded), record, settings);
       this.rebuildIndex();
       return await notePaths(record, settings);
     } catch (error) { this.reportError(error, true); }
@@ -512,11 +539,12 @@ export default class LoxoviPlugin extends Plugin {
       const other = detectTakeover(stamps(this.index), this.config.myDevices, this.config.seen, this.config.writerSince);
       if (other) {
         this.config = { ...this.config, writer: false }; this.save(); retry = false;
-        new Notice(t('notice.takenOver', { device: deviceName(other) ?? t('device.other') }), 8000);
+        this.toast(t('notice.takenOver', { device: deviceName(other) ?? t('device.other') }), 8000);
         return;
       }
       const client = this.client();
       const current = await client.me();
+      if (this.unloaded) return;
       if (current.user_id !== this.config.connection?.user_id || current.id !== this.config.connection.id) throw new APIError(401); // Not the service's refusal: checked again later.
       if (!this.range) await this.saveRange(this.derivedRange());
       const range = this.range!;
@@ -530,7 +558,7 @@ export default class LoxoviPlugin extends Plugin {
         if (stopping()) { retry = false; return; }
         this.config = { ...this.config, state: { ...this.config.state, cursor: head } }; this.save();
       }
-      this.engine = new SyncEngine(client, new VaultFiles(this.app), settings, this.config.state, async state => {
+      this.engine = new SyncEngine(client, new VaultFiles(this.app, () => this.unloaded), settings, this.config.state, async state => {
         this.config = { ...this.config, state }; this.save();
       }, {
         progress: p => { if (!showsCard(this.config.job)) { this.phase = { kind: 'syncing', ...p }; this.notify(); } },
@@ -549,18 +577,20 @@ export default class LoxoviPlugin extends Plugin {
       this.save();
       this.failures = 0; delay = more ? 500 : 60_000;
       this.phase = more ? this.phase : { kind: 'idle' };
-      if (conflicts) new Notice(t('notice.conflict'), 6000);
+      if (conflicts) this.toast(t('notice.conflict'), 6000);
     } catch (error) {
+      if (this.unloaded) return;
       // Only the service's own refusal needs a new connection. Any other 401/403 goes to the
       // back-off below; each run starts with /me, so nothing is written until that passes.
       if (error instanceof APIError && error.rejected) {
         retry = false; this.config = { ...this.config, invalid: true }; this.save(); this.phase = { kind: 'paused' };
         if (!this.invalidNoticeShown) {
           this.invalidNoticeShown = true;
-          const notice = this.invalidNotice = new Notice(createFragment(f => {
+          this.invalidNotice = this.toast(createFragment(f => {
             f.appendText(t('notice.invalid') + ' ');
             const button = f.createEl('button', { text: t('notice.reconnect'), cls: 'loxovi-notice-button' });
-            button.addEventListener('click', () => { notice.hide(); this.openConnection(); });
+            // A click on a notice closes it; this one stays until signing in worked.
+            button.addEventListener('click', evt => { evt.stopPropagation(); this.openConnection(); });
           }), 0);
         }
         return;
@@ -591,7 +621,7 @@ export default class LoxoviPlugin extends Plugin {
     const end = Date.now() + SLICE_MS;
     this.jobStop = false;
     const mine = () => this.config.job?.key === job.key;
-    const result = await runJob(client, new VaultFiles(this.app), settings, job, queue, {
+    const result = await runJob(client, new VaultFiles(this.app, () => this.unloaded), settings, job, queue, {
       persist: next => { if (mine()) this.setJob({ ...next, paused: this.config.job!.paused }); },
       progress: next => {
         if (!showsCard(next)) this.phase = { kind: 'syncing', done: next.next, total: next.total };
@@ -607,8 +637,8 @@ export default class LoxoviPlugin extends Plugin {
     if (done.failed.length) this.config = { ...this.config, state: { ...this.config.state, retry: [...new Set([...(this.config.state.retry ?? []), ...done.failed])] } };
     this.setJob(undefined);
     if (showsCard(done)) {
-      if (done.failed.length) new Notice(t('notice.historyPartial', { n: done.written, m: done.failed.length }), 8000);
-      else new Notice(t('notice.historyDone', { n: done.written }), 6000);
+      if (done.failed.length) this.toast(t('notice.historyPartial', { n: done.written, m: done.failed.length }), 8000);
+      else this.toast(t('notice.historyDone', { n: done.written }), 6000);
     }
     this.rebuildIndex();
     return { more: false, conflicts: result.conflicts };
@@ -689,10 +719,11 @@ export default class LoxoviPlugin extends Plugin {
   }
 
   private reportError(error: unknown, manual: boolean): void {
+    if (this.unloaded) return;
     console.error('loxovi: sync failed', error);
     if (!manual) return;
-    if (error instanceof NetworkError || (error instanceof APIError && (error.status >= 500 || [401, 403, 429].includes(error.status) && !error.rejected))) new Notice(t('notice.syncFailed'), 6000);
-    else new Notice(t('notice.error', { message: errorText(error) }), 6000);
+    if (error instanceof NetworkError || (error instanceof APIError && (error.status >= 500 || [401, 403, 429].includes(error.status) && !error.rejected))) this.toast(t('notice.syncFailed'), 6000);
+    else this.toast(t('notice.error', { message: errorText(error) }), 6000);
   }
 
   /** The markdown view showing `file`, if it is a loxovi note. */

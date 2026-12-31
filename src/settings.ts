@@ -1,4 +1,4 @@
-import { AbstractInputSuggest, App, Notice, Platform, PluginSettingTab, Setting, SettingDefinitionItem, TFolder, requireApiVersion, setIcon } from 'obsidian';
+import { AbstractInputSuggest, App, Platform, PluginSettingTab, Setting, SettingDefinitionItem, TFolder, requireApiVersion, setIcon } from 'obsidian';
 import type LoxoviPlugin from './main';
 import { Lang, getLang, t } from './i18n';
 import type { UiPreference } from './language';
@@ -48,6 +48,7 @@ export class LoxoviSettings extends PluginSettingTab {
   }
 
   private rerender(): void {
+    if (this.plugin.unloaded) return;
     if (DECLARATIVE) this.update(); else this.display();
   }
 
@@ -113,7 +114,7 @@ export class LoxoviSettings extends PluginSettingTab {
     this.containerEl.addClass('loxovi-settings');
     const p = this.plugin, c = p.config;
     const act = async (fn: () => Promise<void>) => {
-      try { await fn(); } catch (error) { new Notice(t('notice.error', { message: error instanceof Error && error.message === 'folder' ? t('notice.folder') : errorText(error) }), 6000); }
+      try { await fn(); } catch (error) { p.toast(t('notice.error', { message: error instanceof Error && error.message === 'folder' ? t('notice.folder') : errorText(error) }), 6000); }
       this.rerender();
     };
     const connection: Row[] = [];
