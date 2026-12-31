@@ -1,4 +1,4 @@
-# loxovi Obsidian 插件（0.6.1）
+# loxovi Obsidian 插件（0.7.0）
 
 [English](README.md) · 简体中文
 

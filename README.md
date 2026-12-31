@@ -1,4 +1,4 @@
-# loxovi for Obsidian (0.6.1)
+# loxovi for Obsidian (0.7.0)
 
 English · [简体中文](README.zh-CN.md)
 
