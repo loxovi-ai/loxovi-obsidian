@@ -253,7 +253,8 @@ export default class LoxoviPlugin extends Plugin {
     this.rangeModal?.dismiss(); this.connectModal?.close();
     if (this.indexTimer !== undefined) window.clearTimeout(this.indexTimer);
     if (this.engine) this.engine.cancelled = true;
-    this.switcher.unload();
+    // Not there yet when unloading during the first read of data.json in onload.
+    (this.switcher as Switcher | undefined)?.unload();
   }
 
   // ---- shared state ----
@@ -609,7 +610,7 @@ export default class LoxoviPlugin extends Plugin {
     const cancelled = () => this.unloaded || this.cancelRun;
     let queue = this.queue();
     if (!job.queued) {
-      const list = await client.list();
+      const list = await client.list(Infinity, () => this.unloaded);
       if (cancelled()) return 'cancelled';
       this.rememberList(list);
       queue = buildQueue(list, job.from, this.have, job.kind === 'reexport');

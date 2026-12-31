@@ -61,11 +61,13 @@ export class Client implements API {
   /**
    * Every recording's metadata (GET /recordings, 200 per page, no summary or
    * transcript text). `deadline` bounds the whole listing (count timeout).
+   * `gone` is checked before every page: an unloaded plugin asks for no more.
    */
-  async list(deadline = Infinity): Promise<Listed[]> {
+  async list(deadline = Infinity, gone: () => boolean = () => false): Promise<Listed[]> {
     const out: Listed[] = [];
     let cursor = '';
     for (let page = 0; page < 1000; page++) {
+      if (gone()) throw new Error('unloaded');
       const left = deadline - Date.now();
       if (left <= 0) throw new NetworkError('timeout');
       const raw = await request<unknown>(this.origin, `/api/integrations/v1/recordings?limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, this.token, 'GET', undefined, Math.min(DEFAULT_TIMEOUT, left));

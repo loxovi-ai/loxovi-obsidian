@@ -14,7 +14,7 @@ type Request = { url: string; method: string; headers?: Record<string, string> }
 type Plugin = {
   onload(): Promise<void>; onunload(): void; syncNow(manual?: boolean): Promise<void>; disconnect(): Promise<void>;
   connect(token: string, origin: string, active?: () => boolean): Promise<void>; startRange(range: unknown, count?: number): Promise<void>;
-  recreate(id: string): Promise<unknown>; reexport(): Promise<void>; setWriter(on: boolean): Promise<void>; signInUnconfirmed(): void;
+  recreate(id: string): Promise<unknown>; reexport(): Promise<void>; setWriter(on: boolean): Promise<void>; signInUnconfirmed(): void; openRange(mode: 'change'): void;
   config: { origin: string; invalid: boolean; secretID: string; state: { cursor: string } }; phase: { kind: string; retryAt?: number }; settingsTab?: unknown;
 };
 
@@ -30,7 +30,7 @@ const saved = (changes: Record<string, unknown> = {}) => ({
 });
 
 async function start(t: TestContext, config: Record<string, unknown>, answer: (request: Request, token: string) => Promise<Answer | void> | Answer | void,
-  after?: { storage: Map<string, unknown>; secrets: Map<string, string> }, jobQueue: unknown = queue) {
+  after?: { storage: Map<string, unknown>; secrets: Map<string, string> }, jobQueue: unknown = queue, reading?: Promise<void>) {
   t.mock.method(console, 'error', () => {});
   // The notice with a "Reconnect" button: keeps the button's own click handler.
   type Click = (event: { stopPropagation(): void }) => void;
@@ -39,14 +39,14 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
   const requests: string[] = [], notices: string[] = [], shown = new Set<Notice>(), modals: Modal[] = [], files = new Map<string, string>();
   // `after`: a new copy of the plugin on the same device storage.
   const storage = after?.storage ?? new Map<string, unknown>([['loxovi-v1', config], ['loxovi-queue-v1', jobQueue]]), secrets = after?.secrets ?? new Map([['loxovi-secret', TOKEN]]);
-  let saves = 0, onFolder = () => {};
+  let saves = 0, registered = 0, onFolder = () => {};
   const el = { addClass() {}, setAttribute() {} };
   class Base {
     constructor(public app: unknown, public manifest: unknown) {}
-    async loadData() { return { range: { preset: 'all', from: null, chosenAt: 1 }, noteLang: 'zh' }; }
+    async loadData() { await reading; return { range: { preset: 'all', from: null, chosenAt: 1 }, noteLang: 'zh' }; }
     async saveData() { saves++; }
-    addRibbonIcon() { return el; }
-    registerView() {} addCommand() {} removeCommand() {} addSettingTab() {} registerEvent() {} registerInterval(id: number) { clearInterval(id); }
+    addRibbonIcon() { registered++; return el; }
+    registerView() { registered++; } addCommand() { registered++; } removeCommand() {} addSettingTab() { registered++; } registerEvent() { registered++; } registerInterval(id: number) { registered++; clearInterval(id); }
     registerDomEvent() {} registerMarkdownPostProcessor() {} register() {}
   }
   class Modal {
@@ -89,10 +89,12 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
   new Function('module', 'exports', 'require', (await bundled).outputFiles[0].text)(module, module.exports, (id: string) => id === 'obsidian' ? obsidian : require(id));
   const plugin = new module.exports.default(app, { id: 'loxovi' });
   t.after(() => plugin.onunload());
-  await plugin.onload();
+  // `reading`: the first read of data.json takes this long; the caller gets the plugin meanwhile.
+  const loading = plugin.onload();
+  if (!reading) await loading;
   plugin.settingsTab = undefined;
   const state = () => structuredClone({ storage: [...storage], secrets: [...secrets] });
-  return { plugin, requests, notices, shown, modals, files, storage, secrets, state, saves: () => saves, onFolder: (f: () => void) => { onFolder = f; }, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
+  return { plugin, requests, notices, shown, modals, files, storage, secrets, state, saves: () => saves, registered: () => registered, loading, onFolder: (f: () => void) => { onFolder = f; }, config: () => storage.get('loxovi-v1') as ReturnType<typeof saved>, queue: () => storage.get('loxovi-queue-v1') };
 }
 
 const LATE: [string, Answer | 'offline', number][] = [
@@ -306,6 +308,56 @@ test('after a reload, late revocation results and timers of the old copy stay si
     const before = old.state(), requests = old.requests.length;
     t.mock.timers.tick(600_000); await flush();
     assert.deepEqual([old.requests.length, old.state()], [requests, before]);
+  }
+});
+
+test('unloading during the first read of data.json: nothing is registered or saved, and turning it on again works', async t => {
+  let read = () => {};
+  const old = await start(t, { ...saved(), device: '' }, () => {}, undefined, queue, new Promise<void>(resolve => { read = resolve; }));
+  const before = old.state();
+  old.plugin.onunload();
+  read(); await old.loading; await flush();
+  assert.deepEqual([old.registered(), old.saves(), old.requests.length, old.notices.length, old.state()], [0, 0, 0, 0, before]);
+
+  const now = await start(t, {}, () => {}, old);
+  assert.ok(now.registered() > 0);
+  await now.plugin.connect(FRESH, NEW);
+  await now.plugin.startRange({ preset: 'all', from: null, chosenAt: 2 }, 0); await flush();
+  assert.deepEqual([now.config().connection.id, now.secrets.get(now.config().secretID), now.config().state.cursor, now.plugin.phase.kind], ['c2', FRESH, '42', 'idle']);
+});
+
+test('the recordings list: every page while running, no further page after unloading', async t => {
+  const pages: Record<string, string> = { '': 'p2', p2: 'p3', p3: '' };
+  const history = (p: Rig) => p.plugin.syncNow();
+  const count = async (p: Rig) => {
+    p.plugin.openRange('change');
+    const modal = p.modals[0] as unknown as { render(): void; count(): Promise<void>; list: unknown[] };
+    modal.render = () => {}; // Not under test; it needs Obsidian's DOM helpers.
+    await modal.count();
+    return modal.list.length;
+  };
+  for (const [name, act] of [['history', history], ['range dialog', count]] as [string, (p: Rig) => Promise<unknown>][]) for (const stopAt of ['', 'p2', undefined]) {
+    const label = `${name}, unloaded during page "${stopAt}"`;
+    let release = () => {};
+    const p = await start(t, saved(name === 'history' ? { job: { ...job, queued: false, paused: false } } : {}), async request => {
+      const url = new URL(request.url), cursor = url.searchParams.get('cursor') ?? '';
+      if (!url.pathname.endsWith('/recordings')) return;
+      if (cursor === stopAt) await new Promise<void>(resolve => { release = resolve; });
+      return { status: 200, body: JSON.stringify({ recordings: [{ id: `rec_${cursor || 'p1'}`, created_at: '2026-12-18T02:15:00Z', ready: false, revision: '1' }], next_cursor: pages[cursor] }) };
+    });
+    const listed = () => p.requests.filter(r => r.startsWith('GET /recordings?')).length;
+    const waiting = act(p); await flush();
+    if (stopAt === undefined) {
+      const n = await waiting;
+      assert.equal(listed(), 3, label);
+      if (name === 'range dialog') assert.equal(n, 3, label);
+      p.plugin.onunload(); continue;
+    }
+    const before = p.state(), requests = p.requests.length;
+    assert.equal(listed(), stopAt === '' ? 1 : 2, label);
+    p.plugin.onunload();
+    release(); await waiting; await flush();
+    assert.deepEqual([p.requests.length, p.notices.length, p.state()], [requests, 0, before], label);
   }
 });
 

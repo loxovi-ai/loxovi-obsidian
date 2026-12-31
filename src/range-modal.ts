@@ -58,7 +58,7 @@ export class RangeModal extends Modal {
     try {
       const deadline = Date.now() + COUNT_TIMEOUT_MS;
       const list = await Promise.race([
-        this.plugin.client().list(deadline),
+        this.plugin.client().list(deadline, () => this.plugin.unloaded),
         new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), COUNT_TIMEOUT_MS)),
       ]);
       if (attempt !== this.attempt) return;
