@@ -23,10 +23,14 @@ export async function request<T>(origin: string, path: string, token = '', metho
   } finally { if (timer !== undefined) window.clearTimeout(timer); }
   if (response.status < 200 || response.status >= 300) {
     let detail = '';
-    try { const json = response.json as { error?: unknown; message?: unknown }; detail = asText(json?.error ?? json?.message); } catch { /* not JSON */ }
+    try { detail = asText((response.json as { error?: unknown } | null)?.error); } catch { /* not JSON */ }
     throw new APIError(response.status, detail);
   }
-  return response.status === 204 ? undefined as T : response.json as T;
+  if (response.status === 204) return undefined as T;
+  // Only a 204 may come back as undefined: `ended` takes that as the server's confirmation.
+  const json = response.json as T | undefined;
+  if (json === undefined) throw new APIError(response.status);
+  return json;
 }
 
 export function assertConnection(value: Connection): Connection {
@@ -72,5 +76,6 @@ export class Client implements API {
     }
     throw new UserError('error.unreadable', {}, 'Unsupported recording list response.');
   }
-  async revoke(): Promise<void> { await request(this.origin, '/api/integrations/v1/connection', this.token, 'DELETE'); }
+  /** The server's answer, for `ended`. */
+  revoke(): Promise<unknown> { return request(this.origin, '/api/integrations/v1/connection', this.token, 'DELETE'); }
 }

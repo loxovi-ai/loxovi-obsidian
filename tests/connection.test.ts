@@ -55,7 +55,7 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
         : url.pathname.includes('/recordings/') ? JSON.stringify({ id: 'rec_1', title: 'T', created_at: '2026-12-18T02:15:00Z', revision: '7', ready: true, mode: 'both', duration_seconds: 5, summary: 'S', transcript: '' })
         : url.searchParams.get('cursor') === '0' ? '{"changes":[{"cursor":"42","recording_id":"rec_0","revision":"1","kind":"upsert"}],"next_cursor":"42","has_more":false}'
         : '{"changes":[],"next_cursor":"42","has_more":false}';
-      return { status: scripted ? scripted.status : request.method === 'DELETE' ? 204 : 200, text: body, get json() { return JSON.parse(body) as unknown; } };
+      return { status: scripted ? scripted.status : request.method === 'DELETE' ? 204 : 200, text: body, get json() { return body ? JSON.parse(body) as unknown : undefined; } };
     },
   };
   const obsidian = new Proxy(known, { get: (target, key: string) => target[key] ??= class {} });
@@ -80,6 +80,9 @@ async function start(t: TestContext, config: Record<string, unknown>, answer: (r
 
 const LATE: [string, Answer | 'offline', number][] = [
   ['confirmed', { status: 204 }, 0], ['already gone', GONE, 0], ['503', { status: 503 }, 1],
+  ['200 with JSON', { status: 200, body: '{}' }, 1], ['200 with null', { status: 200, body: 'null' }, 1], ['200 page', { status: 200, body: '<html>' }, 1],
+  ['200 without a body', { status: 200 }, 1], ['202 with JSON', { status: 202, body: '{"ok":true}' }, 1], ['202 without a body', { status: 202 }, 1],
+  ['the refusal under another field', { status: 401, body: GONE.body.replace('error', 'message') }, 1],
   ['403 from a proxy', { status: 403, body: '<html>' }, 1], ['401 of unknown origin', { status: 401, body: '{"error":"login required"}' }, 1], ['offline', 'offline', 1],
 ];
 
@@ -116,6 +119,27 @@ test('a late answer to Disconnect never touches a later connection, its progress
   }
 });
 
+test('replacing a connection: a late answer about the old one only decides about the notice', async t => {
+  for (const [name, late, notices] of LATE) {
+    let release = () => {};
+    const p = await start(t, saved({ invalid: true, job }), async (request, token) => {
+      if (request.method !== 'DELETE' || token !== TOKEN) return;
+      await new Promise<void>(resolve => { release = resolve; });
+      if (late === 'offline') throw new Error('net::ERR');
+      return late;
+    });
+    await p.plugin.connect(FRESH, NEW); await flush();
+    const before = p.state();
+    assert.equal(p.config().state.cursor, '42', name);
+    release(); await flush();
+    assert.deepEqual(p.state(), before, name);
+    assert.equal(p.secrets.get(p.config().secretID), FRESH, name);
+    assert.deepEqual(p.requests.filter(r => r.startsWith('DELETE')), ['DELETE /connection'], name);
+    assert.equal(p.notices.length, notices, `${name}: ${p.notices.join()}`);
+    p.plugin.onunload();
+  }
+});
+
 test('Disconnect waiting for a running sync leaves a connection made meanwhile alone', async t => {
   let release = () => {};
   const p = await start(t, saved(), async request => { if (request.url.includes('/changes')) await new Promise<void>(resolve => { release = resolve; }); });
@@ -142,6 +166,7 @@ test('an unexplained 401/403 pauses writing, is checked again by itself, and syn
   const odd: Answer[] = [
     { status: 401 }, { status: 403 }, { status: 403, body: '<html>Blocked</html>' }, { status: 401, body: '{"error":"login required"}' },
     { status: 401, body: '{"error":{"code":"x"}}' }, { status: 403, body: GONE.body }, { status: 401, body: SCOPE.body }, { status: 403, body: 'null' },
+    { status: 401, body: GONE.body.replace('error', 'message') }, { status: 403, body: SCOPE.body.replace('error', 'message') },
   ];
   for (const answer of odd) for (const where of ['/me', '/changes']) {
     const name = `${where} ${JSON.stringify(answer)}`;
