@@ -26,6 +26,7 @@ const REFUSALS: Partial<Record<string, Key>> = {
   too_many_attempts: 'connect.error.codeAttempts',
   password_required: 'connect.error.emailUnverified',
   account_disabled: 'connect.error.accountDisabled',
+  account_not_found: 'connect.error.noAccount', // Only with this code: a plain 404 says nothing about the account.
   delivery_failed: 'connect.error.notSent',
   invalid_request: 'connect.error.emailFormat',
 };
@@ -67,40 +68,49 @@ export type EmailHooks = {
 
 /**
  * Email + code → a new connection token with mode=both. The short-lived App
- * session token is used once to create the connection and then dropped; it is
- * never stored or logged. If connecting fails afterwards, or `active` turns
+ * session token is used once to create the connection, then ended on the server
+ * and dropped; it is never stored or logged. If connecting fails afterwards, or `active` turns
  * false, the fresh connection is revoked so it doesn't linger in the app.
  *
- * The server has no way to sign in without creating an account for an unknown
- * address. When that happened (`isNewUser`), nothing is connected: the account
- * is empty and not the one the user meant.
+ * `existing_only`: an address without an account is refused (404
+ * account_not_found) instead of getting a new, empty one. A server that doesn't
+ * know the field creates it anyway and says `isNewUser`; then nothing is
+ * connected.
  */
 export async function connectWithEmail(request: Requester, email: string, code: string, name: string,
   connect: (token: string) => Promise<void>, { active = () => true, unconfirmed = () => {}, codeUsed = () => {} }: EmailHooks = {}): Promise<void> {
   email = cleanEmail(email); code = cleanCode(code);
   if (!looksLikeEmail(email)) throw new UserError('connect.error.emailFormat');
   if (!looksLikeCode(code)) throw new UserError('connect.error.codeFormat');
-  const login = await request<{ token?: string; isNewUser?: boolean }>('/api/auth/email/login', '', 'POST', { email, code });
+  const login = await request<{ token?: string; isNewUser?: boolean }>('/api/auth/email/login', '', 'POST', { email, code, existing_only: true });
   codeUsed();
-  if (login?.isNewUser === true) throw new UserError('connect.error.newAccount', { email });
   if (!login?.token) throw new UserError('error.unreadable', {}, 'Unsupported sign-in response.');
+  const created = await createConnection(request, login.token, email, login.isNewUser === true, name, active, unconfirmed)
+    // Ends this sign-in only, not the phone's or any connection. Nothing waits for it or depends on it.
+    .finally(() => void request('/api/auth/logout', login.token!, 'POST').catch(() => {}));
+  try {
+    if (!active()) throw new Error('cancelled');
+    await connect(created);
+  }
+  catch (error) {
+    if (!await ended(request('/api/integrations/v1/connection', created, 'DELETE'))) unconfirmed();
+    throw error;
+  }
+}
+
+/** Uses the session token to create the connection; returns the connection's token. */
+async function createConnection(request: Requester, session: string, email: string, isNewUser: boolean, name: string, active: () => boolean, unconfirmed: () => void): Promise<string> {
+  if (isNewUser) throw new UserError('connect.error.newAccount', { email });
   if (!active()) throw new Error('cancelled');
   let created: { token?: string };
-  try { created = await request<{ token?: string }>('/api/user/integrations', login.token, 'POST', { name, mode: 'both' }); }
+  try { created = await request<{ token?: string }>('/api/user/integrations', session, 'POST', { name, mode: 'both' }); }
   catch (error) {
     // Refused (4xx): nothing was created. No answer or a gateway error: it may have been.
     if (!(error instanceof APIError) || error.status >= 500 || error.status === 408) unconfirmed();
     throw error;
   }
   if (!created?.token || !TOKEN.test(created.token)) { unconfirmed(); throw new UserError('error.unreadable', {}, 'Unsupported connection response.'); }
-  try {
-    if (!active()) throw new Error('cancelled');
-    await connect(created.token);
-  }
-  catch (error) {
-    if (!await ended(request('/api/integrations/v1/connection', created.token, 'DELETE'))) unconfirmed();
-    throw error;
-  }
+  return created.token;
 }
 
 export async function connectWithToken(token: string, connect: (token: string) => Promise<void>): Promise<void> {

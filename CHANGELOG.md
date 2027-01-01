@@ -26,9 +26,8 @@ Each version's section is used as its GitHub release notes.
   has expired, was disconnected or isn't allowed do you need to reconnect.
 - Signing in by email now uses a code sent to your email, like the loxovi app,
   instead of a password. Use the email you sign in to the app with; if you use
-  Sign in with Apple there, connect with the QR code. If an email had no loxovi
-  account, the server creates an empty one; the plugin tells you and doesn't
-  connect to it.
+  Sign in with Apple there, connect with the QR code. An email without a
+  loxovi account can't connect, and no account is created for it.
 - If the server doesn't confirm that a cloud connection has ended (when you
   disconnect, connect again, or a sign-in doesn't finish), the plugin now says
   so. Check **Connected apps** in the loxovi app and tap **Disconnect** if it is
@@ -62,8 +61,7 @@ Each version's section is used as its GitHub release notes.
 - 访问被代理、防火墙或网络登录页挡住时，同步现在会等一会儿再试，恢复后自动继续。只有 loxovi
   明确答复连接已过期、被断开或没有权限时，才需要重新连接。
 - 邮箱登录改用发到邮箱的验证码，和 loxovi App 一样，不再用密码。请填你登录 App 用的邮箱；
-  在 App 里用 Apple 登录的，请用扫码连接。如果这个邮箱原来没有 loxovi 账号，服务器会新建一个
-  空账号，插件会告诉你，并且不连接它。
+  在 App 里用 Apple 登录的，请用扫码连接。没有 loxovi 账号的邮箱不能连接，也不会新建账号。
 - 断开连接、重新连接或登录没有完成时，如果服务器没有确认云端连接已断开，插件现在会提示你。
   请到 loxovi App 的**已连接的应用**里检查，还在的话请点**断开连接**。
 - 邮箱登录还没完成时关掉连接窗口，或切换到扫码，现在会取消这次登录，原来的连接和同步进度保留。

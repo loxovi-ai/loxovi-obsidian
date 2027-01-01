@@ -22,8 +22,9 @@ test('email: login once, create a mode=both connection, never keep the App sessi
   const { request, calls } = fake({ 'POST /api/auth/email/login': { token: 'app-jwt' }, 'POST /api/user/integrations': { token: TOKEN } });
   const connected: string[] = [];
   await connectWithEmail(request, ' Me@Example.com ', ' 123 ４56 ', 'Obsidian · Mac', async t => { connected.push(t); });
-  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['POST /api/auth/email/login', 'POST /api/user/integrations']);
-  assert.deepEqual(calls[0].body, { email: 'me@example.com', code: '123456' });
+  assert.deepEqual(calls.map(c => `${c.method} ${c.path}`), ['POST /api/auth/email/login', 'POST /api/user/integrations', 'POST /api/auth/logout']);
+  assert.equal(calls[2].token, 'app-jwt', 'ends its own sign-in');
+  assert.deepEqual(calls[0].body, { email: 'me@example.com', code: '123456', existing_only: true });
   assert.deepEqual(calls[1].body, { name: 'Obsidian · Mac', mode: 'both' });
   assert.equal(calls[1].token, 'app-jwt');
   assert.deepEqual(connected, [TOKEN]);
@@ -42,6 +43,8 @@ test('email: what the server refuses is explained, in both languages', async () 
     [refusal(409, 'password_required'), /没在 loxovi App 里验证过.*扫码/, /never verified.*QR code/], [refusal(403, 'account_disabled'), /已停用/, /disabled/],
     [refusal(503, 'delivery_failed'), /邮件没发出去/, /couldn’t be sent/], [refusal(400, 'invalid_request'), /邮箱格式不对/, /doesn’t look like an email/],
     [refusal(429, 'rate_limited', 52), / 52 秒后/, / 52 s/], [refusal(429, 'rate_limited', 3000), / 50 分钟后/, / 50 min/], [refusal(429, 'rate_limited'), /几分钟后/, /few minutes/],
+    [refusal(404, 'account_not_found'), /还没有 loxovi 账号.*Apple 登录的请改用扫码/, /no loxovi account.*QR code/],
+    [new APIError(404), /^连接失败，请重试。$/, /^Couldn’t connect/], [new APIError(404, 'page not found'), /^连接失败，请重试。$/, /^Couldn’t connect/], [refusal(404, 'not_found'), /^连接失败，请重试。$/, /^Couldn’t connect/],
     [refusal(503, 'service_unavailable'), /^连接失败，请重试。$/, /Try again/], [new NetworkError('x'), /连不上/, /reach/],
     // No code of ours (a proxy, a sign-in page): says nothing about the code or the address.
     [new APIError(401), /^连接失败，请重试。$/, /^Couldn’t connect/], [new APIError(403), /^连接失败，请重试。$/, /^Couldn’t connect/],
@@ -71,13 +74,13 @@ test('email: asking for a code names the purpose and the language of the mail', 
   await assert.rejects(sendEmailCode(fake({ 'POST /api/auth/email/send': {} }).request, 'a@b.c', 'en'));
 });
 
-test('email: an address without an account is not connected, even though the server created one', async () => {
+test('email: an older server that created an account anyway: it is not connected', async () => {
   setLang('zh');
   const { request, calls } = fake({ 'POST /api/auth/email/login': { token: 'app-jwt', isNewUser: true }, 'POST /api/user/integrations': { token: TOKEN } });
   let used = 0;
   await assert.rejects(connectWithEmail(request, 'typo@b.c', '123456', 'O', async () => assert.fail('connected'), { codeUsed: () => { used++; }, unconfirmed: () => assert.fail('nothing was created') }),
     e => /typo@b\.c 原来没有 loxovi 账号.*没有连接/.test(connectError(e, 'email')));
-  assert.deepEqual([calls.length, used], [1, 1]);
+  assert.deepEqual([calls.map(c => c.path), used], [['/api/auth/email/login', '/api/auth/logout'], 1]);
 });
 
 test('token: only cci_ tokens are accepted', async () => {

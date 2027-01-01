@@ -100,8 +100,8 @@ The plugin has two separate language settings.
      for 10 minutes; you can ask for another one after a minute. There is no
      password.
      - If you use Sign in with Apple in the loxovi app, connect with the QR code.
-     - An email that has no loxovi account gets a new, empty one: the server does
-       this, as in the app. The plugin then tells you and doesn't connect to it.
+     - An email that has no loxovi account can't connect, and no account is
+       created. Sign up in the loxovi app first.
 
    Each view links to the other ("Use email instead" / "Use QR code instead"), on
    desktop and on phones, so you can always get back to the QR code.

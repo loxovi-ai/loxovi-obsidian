@@ -150,7 +150,8 @@ test('email sign-in cancelled at any point: the new connection is revoked, the c
     }) as Requester;
     await assert.rejects(connectWithEmail(server, 'a@b.c', '123456', 'Obsidian', token => plugin.connect(token, NEW, () => active), { active: () => active }), /cancelled/, stage);
 
-    assert.deepEqual(calls.slice(1), stage === 'login' ? [] : ['POST /api/user/integrations', 'DELETE /api/integrations/v1/connection (new)'], stage);
+    assert.equal(calls.filter(c => c === 'POST /api/auth/logout').length, 1, stage);
+    assert.deepEqual(calls.slice(1).filter(c => c !== 'POST /api/auth/logout'), stage === 'login' ? [] : ['POST /api/user/integrations', 'DELETE /api/integrations/v1/connection (new)'], stage);
     // The sync that was already running may still finish, which only updates its time.
     const after = structuredClone([...storage]) as [string, { state?: { lastSuccess?: string } }][];
     after[0][1].state!.lastSuccess = saved.state.lastSuccess;

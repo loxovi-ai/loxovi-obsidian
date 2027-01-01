@@ -53,7 +53,7 @@ async function open(t: TestContext, script: (call: Call) => Promise<Answer | voi
       const call: Call = { path: new URL(r.url).pathname, method: r.method, token: (r.headers.Authorization ?? '').slice(7), body: r.body ? JSON.parse(r.body) as Body : undefined };
       calls.push(call);
       const answer = await script(call) ?? { status: 200, json: call.path === '/api/auth/email/send' ? { ok: true, mock: false } : call.path === '/api/auth/email/login' ? { token: JWT, isNewUser: false, user: {} }
-        : call.path === '/api/user/integrations' ? { token: TOKEN } : undefined };
+        : call.path === '/api/user/integrations' ? { token: TOKEN } : call.path === '/api/auth/logout' ? { ok: true } : undefined };
       if (answer === 'offline') throw new Error('net::ERR_INTERNET_DISCONNECTED');
       return { status: call.method === 'DELETE' && answer.status === 200 || call.path.endsWith('/pair/cancel') ? 204 : answer.status, headers: {}, json: answer.json };
     },
@@ -87,7 +87,7 @@ async function open(t: TestContext, script: (call: Call) => Promise<Answer | voi
   };
 }
 
-const SEND = 'POST /api/auth/email/send', LOGIN = 'POST /api/auth/email/login', CREATE = 'POST /api/user/integrations', REVOKE = 'DELETE /api/integrations/v1/connection';
+const SEND = 'POST /api/auth/email/send', LOGIN = 'POST /api/auth/email/login', CREATE = 'POST /api/user/integrations', REVOKE = 'DELETE /api/integrations/v1/connection', LOGOUT = 'POST /api/auth/logout';
 
 test('dialog: email, code, connected; the session token goes nowhere but into creating the connection', async t => {
   const logged: unknown[] = [];
@@ -97,9 +97,9 @@ test('dialog: email, code, connected; the session token goes nowhere but into cr
   await d.toCode(' Me@Example.com '.trim().toLowerCase());
   assert.deepEqual([d.input().attrs.autocomplete, d.input().attrs.inputmode], ['one-time-code', 'numeric']);
   d.type('123 456'); await d.enter();
-  assert.deepEqual(d.paths(), [SEND, LOGIN, CREATE]);
-  assert.deepEqual(d.calls.map(c => c.body), [{ email: 'me@example.com', scene: 'login', locale: 'zh-Hans' }, { email: 'me@example.com', code: CODE }, { name: 'Obsidian · Mac', mode: 'both' }]);
-  assert.deepEqual(d.calls.map(c => c.token), ['', '', JWT]);
+  assert.deepEqual(d.paths(), [SEND, LOGIN, CREATE, LOGOUT]);
+  assert.deepEqual(d.calls.map(c => c.body), [{ email: 'me@example.com', scene: 'login', locale: 'zh-Hans' }, { email: 'me@example.com', code: CODE, existing_only: true }, { name: 'Obsidian · Mac', mode: 'both' }, undefined]);
+  assert.deepEqual(d.calls.map(c => c.token), ['', '', JWT, JWT]);
   assert.deepEqual([d.connected, d.opened, d.unconfirmed()], [[TOKEN], false, 0]);
   const kept = JSON.stringify([d.plugin, ...d.plugin.sentCodes]);
   assert.ok(kept.includes('me@example.com') && !kept.includes(JWT) && !kept.includes(CODE));
@@ -113,6 +113,16 @@ test('dialog: desktop starts with the QR code; both links stay', async t => {
   assert.equal(d.calls.at(-1)!.body!.locale, 'en');
   await d.press('Use QR code instead'); await d.press('Use email instead');
   assert.equal(d.input().value, 'me@example.com', 'the address is still there');
+});
+
+test('dialog: ending the session may fail or take forever; the connection stands', async t => {
+  for (const answer of ['offline', { status: 503 }, { status: 401 }, 'hangs'] as const) {
+    const d = await open(t, async call => { if (call.path !== '/api/auth/logout') return; if (answer === 'hangs') await new Promise(() => {}); return answer as Answer; });
+    await d.toCode(); d.type(CODE); await d.press('连接');
+    assert.deepEqual([d.connected, d.opened, d.unconfirmed(), d.toasts], [[TOKEN], false, 0, []], JSON.stringify(answer));
+    assert.deepEqual(d.paths(), [SEND, LOGIN, CREATE, LOGOUT]);
+    t.mock.timers.reset();
+  }
 });
 
 test('dialog: the next code can be asked for after a minute, and the server may ask for longer', async t => {
@@ -142,7 +152,7 @@ test('dialog: closing to read the email loses nothing; asking again leads on to 
   assert.match(d.error()!, /41 秒后再试/); assert.equal(d.input().attrs.type, 'email');
   // Back to the first address: its code is still good.
   d.type('me@example.com'); await d.press('发送验证码'); assert.ok(d.shows('验证码已发到 me@example.com'));
-  d.type(CODE); await d.press('连接'); assert.deepEqual([d.connected, d.calls.at(-2)!.body!.email], [[TOKEN], 'me@example.com']);
+  d.type(CODE); await d.press('连接'); assert.deepEqual([d.connected, d.calls.find(c => c.path.endsWith('/login'))!.body!.email], [[TOKEN], 'me@example.com']);
 });
 
 test('dialog: a wrong code can be corrected; a dead one needs a new code', async t => {
@@ -152,7 +162,7 @@ test('dialog: a wrong code can be corrected; a dead one needs a new code', async
   assert.match(d.error()!, /验证码不对/); assert.equal(d.input().value, ''); assert.equal(d.button('连接').disabled, false);
   d.type('12'); assert.equal(d.error(), undefined, 'typing clears the error');
   const before = d.calls.length; await d.press('连接'); assert.match(d.error()!, /6 位数字/); assert.equal(d.calls.length, before);
-  for (const [dead, text] of [[refuse(401, 'code_expired'), /已过期/], [refuse(401, 'too_many_attempts'), /次数太多/], [refuse(409, 'password_required'), /验证过.*改用扫码/], [refuse(403, 'account_disabled'), /已停用/]] as [Answer, RegExp][]) {
+  for (const [dead, text] of [[refuse(401, 'code_expired'), /已过期/], [refuse(401, 'too_many_attempts'), /次数太多/], [refuse(409, 'password_required'), /验证过.*改用扫码/], [refuse(403, 'account_disabled'), /已停用/], [refuse(404, 'account_not_found'), /还没有 loxovi 账号.*改用扫码/]] as [Answer, RegExp][]) {
     answer = dead; d.type(CODE); await d.press('连接');
     assert.match(d.error()!, text); assert.equal(d.button('连接').disabled, true);
     const n = d.calls.length; d.type(CODE); await d.enter(); assert.equal(d.calls.length, n, 'Enter does not get around it');
@@ -163,21 +173,39 @@ test('dialog: a wrong code can be corrected; a dead one needs a new code', async
   assert.equal(d.calls.filter(c => c.path === '/api/user/integrations').length, 1);
 });
 
-test('dialog: an address without an account says so, connects nothing and lets you change it', async t => {
+test('dialog: no account for the address: says so, creates and connects nothing, and another address works', async t => {
+  const d = await open(t, call => call.path.endsWith('/login') && call.body!.email === 'typo@example.com' ? refuse(404, 'account_not_found') : undefined);
+  assert.ok(d.shows('填登录 loxovi App 用的邮箱。') && !d.shows('空账号'));
+  await d.toCode('typo@example.com'); d.type(CODE); await d.press('连接');
+  assert.match(d.error()!, /^这个邮箱还没有 loxovi 账号。请用登录 App 的邮箱；用 Apple 登录的请改用扫码。$/);
+  assert.deepEqual([d.paths(), d.connected, d.opened], [[SEND, LOGIN], [], true]);
+  await d.press('换个邮箱'); await d.toCode(); d.type(CODE); await d.press('连接');
+  assert.deepEqual(d.connected, [TOKEN]);
+});
+
+test('dialog: a 404 from elsewhere is an ordinary failure and the code may be tried again', async t => {
+  for (const json of [undefined, { error: 'not found' }, { error: { code: 'not_found' } }, { error: { message: 'account_not_found' } }]) {
+    const d = await open(t, call => call.path.endsWith('/login') ? { status: 404, json } : undefined);
+    await d.toCode(); d.type(CODE); await d.press('连接');
+    assert.equal(d.error(), '连接失败，请重试。'); assert.equal(d.button('连接').disabled, false);
+    t.mock.timers.reset();
+  }
+});
+
+test('dialog: an older server created an account anyway: says so, connects nothing', async t => {
   const d = await open(t, call => call.path.endsWith('/login') ? { status: 200, json: { token: JWT, isNewUser: true } } : undefined);
-  assert.ok(d.shows('会新建一个空账号'), 'said before sending');
   await d.toCode('typo@example.com'); d.type(CODE); await d.press('连接');
   assert.match(d.error()!, /typo@example\.com 原来没有 loxovi 账号.*没有连接/);
-  assert.deepEqual([d.paths(), d.connected, d.opened], [[SEND, LOGIN], [], true]);
+  assert.deepEqual([d.paths(), d.connected, d.opened], [[SEND, LOGIN, LOGOUT], [], true]);
   await d.press('换个邮箱'); assert.equal(d.input().attrs.type, 'email');
 });
 
 test('dialog: failures after the code was accepted ask for a new one and leave no connection', async t => {
   const cases: [string, (d: Awaited<ReturnType<typeof open>>) => void, (call: Call) => Answer, string[], number][] = [
-    ['50 connections', () => {}, c => c.path === '/api/user/integrations' ? { status: 400, json: { error: 'this account already has 50 active connections; revoke one' } } : undefined, [SEND, LOGIN, CREATE], 0],
-    ['offline while creating', () => {}, c => c.path === '/api/user/integrations' ? 'offline' : undefined, [SEND, LOGIN, CREATE], 1],
-    ['check failed', d => d.failConnect(new d.APIError(503)), () => undefined, [SEND, LOGIN, CREATE, REVOKE], 0],
-    ['check failed, not revoked', d => d.failConnect(new d.APIError(503)), c => c.method === 'DELETE' ? { status: 503 } : undefined, [SEND, LOGIN, CREATE, REVOKE], 1],
+    ['50 connections', () => {}, c => c.path === '/api/user/integrations' ? { status: 400, json: { error: 'this account already has 50 active connections; revoke one' } } : undefined, [SEND, LOGIN, CREATE, LOGOUT], 0],
+    ['offline while creating', () => {}, c => c.path === '/api/user/integrations' ? 'offline' : undefined, [SEND, LOGIN, CREATE, LOGOUT], 1],
+    ['check failed', d => d.failConnect(new d.APIError(503)), () => undefined, [SEND, LOGIN, CREATE, LOGOUT, REVOKE], 0],
+    ['check failed, not revoked', d => d.failConnect(new d.APIError(503)), c => c.method === 'DELETE' ? { status: 503 } : undefined, [SEND, LOGIN, CREATE, LOGOUT, REVOKE], 1],
   ];
   for (const [name, prepare, script, paths, unconfirmed] of cases) {
     const d = await open(t, script); prepare(d);
@@ -213,7 +241,7 @@ test('dialog: closing, switching or changing the address at any moment connects 
     await d.toCode(); d.type(CODE); await d.press('连接');
     await go(d); release(); await flush();
     const label = `${how} during ${at}`;
-    assert.deepEqual(d.paths(), at === '/api/user/integrations' ? [SEND, LOGIN, CREATE, REVOKE] : [SEND, LOGIN], label);
+    assert.deepEqual(d.paths(), at === '/api/user/integrations' ? [SEND, LOGIN, CREATE, LOGOUT, REVOKE] : [SEND, LOGIN, LOGOUT], label);
     assert.deepEqual([d.connected, d.unconfirmed(), d.toasts.length], [[], 0, at === 'new account' ? 1 : 0], label);
     if (how !== 'close') assert.equal(d.error(), undefined, label);
     d.close(); const n = d.calls.length; await d.tick(600_000); assert.equal(d.calls.length, n, `${label}: no timer left`);

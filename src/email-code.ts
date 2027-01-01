@@ -37,4 +37,4 @@ export const emailLocale = (lang: Lang): string => lang === 'zh' ? 'zh-Hans' : '
  * says the code is wrong.
  */
 export const codeIsDead = (error: unknown): boolean =>
-  error instanceof APIError && ['code_expired', 'too_many_attempts', 'password_required', 'account_disabled'].includes(error.code);
+  error instanceof APIError && ['code_expired', 'too_many_attempts', 'password_required', 'account_disabled', 'account_not_found'].includes(error.code);
