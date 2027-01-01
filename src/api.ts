@@ -22,9 +22,10 @@ export async function request<T>(origin: string, path: string, token = '', metho
     throw error instanceof NetworkError ? error : new NetworkError(error instanceof Error ? error.message : 'network');
   } finally { if (timer !== undefined) window.clearTimeout(timer); }
   if (response.status < 200 || response.status >= 300) {
-    let detail = '';
-    try { detail = asText((response.json as { error?: unknown } | null)?.error); } catch { /* not JSON */ }
-    throw new APIError(response.status, detail);
+    let error: unknown;
+    try { error = (response.json as { error?: unknown } | null)?.error; } catch { /* not JSON */ }
+    const { code, retryAfter } = (error && typeof error === 'object' ? error : {}) as { code?: unknown; retryAfter?: unknown };
+    throw new APIError(response.status, asText(error), asText(code), typeof retryAfter === 'number' && retryAfter > 0 ? retryAfter : undefined);
   }
   if (response.status === 204) return undefined as T;
   // Only a 204 may come back as undefined: `ended` takes that as the server's confirmation.

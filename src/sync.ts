@@ -21,7 +21,11 @@ const REJECTED: Partial<Record<number, string>> = {
 };
 
 export class APIError extends Error {
-  constructor(public status: number, public detail = '') { super(`loxovi request failed (${status}).`); }
+  /**
+   * `detail`: the connection endpoints' plain `error` text. `code` and
+   * `retryAfter` (seconds): from the account endpoints' `error` object.
+   */
+  constructor(public status: number, public detail = '', public code = '', public retryAfter?: number) { super(`loxovi request failed (${status}).`); }
   /** The service refused this connection for good. Any other 401/403 may pass, so it is retried. */
   get rejected(): boolean { return REJECTED[this.status] === this.detail; }
 }

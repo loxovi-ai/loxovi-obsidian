@@ -12,6 +12,7 @@ import { Entry, buildIndex, latestNoteLang, noteKind, stamps } from './library';
 import { Platform as DevicePlatform, decideOnConnect, detectTakeover, deviceName, devicesIn, latestOtherWriter, newDeviceId } from './writer';
 import { RECORDINGS_VIEW, RecordingsView } from './panel';
 import { ConnectModal } from './connect';
+import type { SentCode } from './email-code';
 import { LoxoviSettings } from './settings';
 import { Switcher } from './switch';
 import { DEFAULT_ORIGIN, requestOrigin, savedOrigin } from './origin';
@@ -360,6 +361,8 @@ export default class LoxoviPlugin extends Plugin {
       if (reveal) await workspace.revealLeaf(leaf);
     } catch (error) { console.error('loxovi: could not open the panel', error); }
   }
+  /** Sign-in codes asked for, by address, the latest last (never the codes themselves); in memory only. */
+  readonly sentCodes = new Map<string, SentCode>();
   /** At most one sign-in dialog; closed on unload, which cancels its sign-in. */
   private connectModal?: ConnectModal;
   openConnection(): void {

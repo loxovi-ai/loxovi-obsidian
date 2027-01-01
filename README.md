@@ -15,7 +15,7 @@ and catches up on the next launch.
   **loxovi account**.
 - **Network use.** The plugin talks to one server only, the loxovi API at
   `https://api.loxovi.ai`, over HTTPS. It is needed to:
-  - sign in (QR code pairing with the loxovi app, or email and password),
+  - sign in (QR code pairing with the loxovi app, or a code sent to your email),
   - list your recordings and download each one's title, summary, action items
     and transcript,
   - end the connection when you choose **Disconnect**.
@@ -28,8 +28,8 @@ and catches up on the next launch.
     (default `loxovi/`). If you sync your vault (Obsidian Sync, iCloud, Git…),
     those notes travel with it like any other note.
   - The connection token is kept in Obsidian's SecretStorage on this device,
-    never in the vault. Your password is used once to create the connection and
-    is never stored.
+    never in the vault. When you sign in by email, the address and the code are
+    used once to create the connection and are never stored.
   - Device-only state (sync position, settings for this device) is kept in the
     vault's device-local storage under `loxovi-v1`. The sync range and note
     language are in the plugin's `data.json`.
@@ -94,8 +94,14 @@ The plugin has two separate language settings.
    panel**) and choose **Connect**. There are two ways to connect:
    - **QR code (desktop default).** In the loxovi app, go to Me → Connected apps →
      Connect an app, check the confirmation code, and tap **Allow connection**.
-   - **Email and password (phone default; "Use email instead" on desktop).** The
-     password is used once and never stored.
+   - **Email and code (phone default; "Use email instead" on desktop).** Enter
+     the email you sign in to the loxovi app with, choose **Send code**, then
+     enter the 6 digits from the email and choose **Connect**. The code is valid
+     for 10 minutes; you can ask for another one after a minute. There is no
+     password.
+     - If you use Sign in with Apple in the loxovi app, connect with the QR code.
+     - An email that has no loxovi account gets a new, empty one: the server does
+       this, as in the app. The plugin then tells you and doesn't connect to it.
 
    Each view links to the other ("Use email instead" / "Use QR code instead"), on
    desktop and on phones, so you can always get back to the QR code.

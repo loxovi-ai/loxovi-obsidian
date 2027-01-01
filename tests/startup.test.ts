@@ -144,11 +144,11 @@ test('email sign-in cancelled at any point: the new connection is revoked, the c
     const calls: string[] = [];
     const server = (async (path: string, token: string, method: string) => {
       calls.push(`${method} ${path}${token === fresh ? ' (new)' : ''}`);
-      if (path === '/api/auth/login') { if (stage === 'login') active = false; return { token: 'app-jwt' }; }
+      if (path === '/api/auth/email/login') { if (stage === 'login') active = false; return { token: 'app-jwt' }; }
       if (path === '/api/user/integrations') { if (stage === 'create') active = false; return { token: fresh }; }
       return undefined;
     }) as Requester;
-    await assert.rejects(connectWithEmail(server, 'a@b.c', 'pw', 'Obsidian', token => plugin.connect(token, NEW, () => active), () => active), /cancelled/, stage);
+    await assert.rejects(connectWithEmail(server, 'a@b.c', '123456', 'Obsidian', token => plugin.connect(token, NEW, () => active), { active: () => active }), /cancelled/, stage);
 
     assert.deepEqual(calls.slice(1), stage === 'login' ? [] : ['POST /api/user/integrations', 'DELETE /api/integrations/v1/connection (new)'], stage);
     // The sync that was already running may still finish, which only updates its time.

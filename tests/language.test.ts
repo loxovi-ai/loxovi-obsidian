@@ -225,7 +225,7 @@ test('every key has both languages and no English-only text is left in Chinese',
   const src = readFileSync(new URL('../src/i18n.ts', import.meta.url), 'utf8');
   const keys = [...src.slice(src.indexOf('const en = {'), src.indexOf('const zh:')).matchAll(/^ {2}'([^']+)':/gm)].map(m => m[1]);
   assert(keys.length > 230, String(keys.length));
-  const allowedLatin = /^(loxovi|Obsidian|App|cci_|_conflicts|HTTPS|Beijing|Mac|English|\{\w+\}|[\s\d…·→“”"/:：，。、（）()\-—_.?]+)$/;
+  const allowedLatin = /^(loxovi|Obsidian|App|cci_|_conflicts|HTTPS|Beijing|Mac|Apple|English|\{\w+\}|[\s\d…·→“”"/:：，。、（）()\-—_.?]+)$/;
   for (const key of keys) {
     const zh = t(key as never, {}, 'zh').replace(/\{\w+\}/g, '').replace('hello@loxovi.ai', '');
     assert(zh, key);

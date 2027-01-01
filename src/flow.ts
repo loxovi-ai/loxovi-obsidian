@@ -1,4 +1,5 @@
-import { UserError, t } from './i18n';
+import { cleanCode, cleanEmail, emailLocale, looksLikeCode, looksLikeEmail } from './email-code';
+import { Key, Lang, UserError, t } from './i18n';
 import { APIError, NetworkError, ended } from './sync';
 
 export type ConnectView = 'qr' | 'email' | 'token';
@@ -18,35 +19,71 @@ export function connectSwitch(view: ConnectView, showToken: boolean): { key: 'co
   return { key: 'connect.useQr', to: 'qr' };
 }
 
+/** What the account endpoints refuse with (gochat-server docs/ACCOUNT_AUTH.md). */
+const REFUSALS: Partial<Record<string, Key>> = {
+  invalid_code: 'connect.error.codeWrong',
+  code_expired: 'connect.error.codeExpired',
+  too_many_attempts: 'connect.error.codeAttempts',
+  password_required: 'connect.error.emailUnverified',
+  account_disabled: 'connect.error.accountDisabled',
+  delivery_failed: 'connect.error.notSent',
+  invalid_request: 'connect.error.emailFormat',
+};
+
 /** Map any connect failure to one line of copy from the proposal. */
 export function connectError(error: unknown, view: ConnectView): string {
   if (error instanceof NetworkError) return t('connect.offline');
   if (error instanceof APIError) {
-    if (error.status === 429) return t('connect.rateLimited');
+    if (error.status === 429) {
+      if (!error.retryAfter) return t('connect.rateLimited');
+      return error.retryAfter <= 90 ? t('connect.rateLimitedSeconds', { s: Math.ceil(error.retryAfter) }) : t('connect.rateLimitedMinutes', { min: Math.ceil(error.retryAfter / 60) });
+    }
     if (/50 active connections/.test(error.detail)) return t('connect.error.limit');
-    if (error.status === 401 || error.status === 403) return t(view === 'token' ? 'connect.error.tokenInvalid' : 'connect.error.credentials');
+    const refusal = REFUSALS[error.code];
+    if (refusal) return t(refusal);
+    if (view === 'token' && (error.status === 401 || error.status === 403)) return t('connect.error.tokenInvalid');
   }
-  if (error instanceof UserError && (error.key === 'connect.error.tokenFormat' || error.key === 'connect.error.mode')) return error.text();
+  if (error instanceof UserError && ['connect.error.tokenFormat', 'connect.error.mode', 'connect.error.newAccount', 'connect.error.emailFormat', 'connect.error.codeFormat'].includes(error.key)) return error.text();
   if (error instanceof UserError && error.key === 'error.notBoth') return t('connect.error.mode');
   return t('connect.error.generic');
 }
 
+/** Ask for a sign-in code by email. The answer doesn't say whether the address has an account. */
+export async function sendEmailCode(request: Requester, email: string, lang: Lang): Promise<void> {
+  if (!looksLikeEmail(cleanEmail(email))) throw new UserError('connect.error.emailFormat');
+  const sent = await request<{ ok?: boolean }>('/api/auth/email/send', '', 'POST', { email: cleanEmail(email), scene: 'login', locale: emailLocale(lang) });
+  if (sent?.ok !== true) throw new UserError('error.unreadable', {}, 'Unsupported answer to sending a code.');
+}
+
+/** What connectWithEmail reports besides its result. */
+export type EmailHooks = {
+  /** False once the dialog was closed or moved on. */
+  active?: () => boolean;
+  /** A new connection may be left in the cloud: the server didn't confirm ending it, or its answer to creating one was lost. */
+  unconfirmed?: () => void;
+  /** The server accepted the code. It can't be used again, whatever happens next. */
+  codeUsed?: () => void;
+};
+
 /**
- * Email + password → a new connection token with mode=both. The password is
- * only sent to /api/auth/login; the short-lived App session token is used once
- * to create the connection and then dropped. If connecting fails afterwards,
- * or `active` turns false (the dialog was closed or switched), the fresh
- * connection is revoked so it doesn't linger in the app. `unconfirmed` is
- * called when a new connection may be left in the cloud: the server didn't
- * confirm the revocation, or its answer to creating one was lost.
+ * Email + code → a new connection token with mode=both. The short-lived App
+ * session token is used once to create the connection and then dropped; it is
+ * never stored or logged. If connecting fails afterwards, or `active` turns
+ * false, the fresh connection is revoked so it doesn't linger in the app.
+ *
+ * The server has no way to sign in without creating an account for an unknown
+ * address. When that happened (`isNewUser`), nothing is connected: the account
+ * is empty and not the one the user meant.
  */
-export async function connectWithEmail(request: Requester, email: string, password: string, name: string,
-  connect: (token: string) => Promise<void>, active: () => boolean = () => true, unconfirmed: () => void = () => {}): Promise<void> {
-  if (!email.trim() || !password) throw new APIError(401);
-  let login: { token?: string };
-  try { login = await request<{ token?: string }>('/api/auth/login', '', 'POST', { email: email.trim(), password }); }
-  catch (error) { throw error instanceof APIError && error.status === 400 ? new APIError(401) : error; }
-  if (!login?.token) throw new APIError(401);
+export async function connectWithEmail(request: Requester, email: string, code: string, name: string,
+  connect: (token: string) => Promise<void>, { active = () => true, unconfirmed = () => {}, codeUsed = () => {} }: EmailHooks = {}): Promise<void> {
+  email = cleanEmail(email); code = cleanCode(code);
+  if (!looksLikeEmail(email)) throw new UserError('connect.error.emailFormat');
+  if (!looksLikeCode(code)) throw new UserError('connect.error.codeFormat');
+  const login = await request<{ token?: string; isNewUser?: boolean }>('/api/auth/email/login', '', 'POST', { email, code });
+  codeUsed();
+  if (login?.isNewUser === true) throw new UserError('connect.error.newAccount', { email });
+  if (!login?.token) throw new UserError('error.unreadable', {}, 'Unsupported sign-in response.');
   if (!active()) throw new Error('cancelled');
   let created: { token?: string };
   try { created = await request<{ token?: string }>('/api/user/integrations', login.token, 'POST', { name, mode: 'both' }); }
