@@ -2,7 +2,7 @@
 
 Each version's section is used as its GitHub release notes.
 
-## 0.7.0 — 2026-12-31
+## 0.7.0 — 2027-01-02
 
 - The plugin now connects to `https://api.loxovi.ai`, the new address of the
   same loxovi service. If you update from 0.6.2 with its default address, you
